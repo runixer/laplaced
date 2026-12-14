@@ -399,6 +399,24 @@ tools:
     model: "google/veo-3.1-lite"
   - name: "read_url"
   - name: "watch_video"
+  - name: "manage_project"
+    model: "memory"
+
+# Project cards: structured state of the user's ongoing efforts (a sweater,
+# a renovation, a training plan, a treatment course). The chat model keeps
+# them with the manage_project tool; every value records where it came from
+# (the user, a third-party source, a computation, an agreed decision).
+# Open projects are listed in the system prompt; the reranker picks which
+# full cards ride in a turn's context, and a card used earlier in the active
+# session stays in context.
+projects:
+  enabled: true
+  max_active: 6              # active projects per user (paused ones don't count)
+  max_cards_in_context: 2    # full cards per turn
+  max_entries: 40            # entries per card
+  max_card_chars: 4000       # rendered card size cap; writes beyond it are rejected
+  stale_after: "720h"        # auto-pause active projects untouched for 30 days ("0" = never)
+  archivist_updates: false   # reserved: background card updates from archived sessions
 
 # Web-page fetcher backing the read_url tool. backend selects the
 # implementation — there is no automatic fallback between backends:

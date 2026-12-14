@@ -50,6 +50,12 @@ func (l *Laplace) BuildMessages(
 
 	// RAG Results, Artifacts, and Relevant People (if any) - combined in user prompt
 	var contextParts []string
+	// Project cards lead the memory block: they are the curated, current
+	// state the retrieved topics below may contradict (old screenshots,
+	// superseded numbers).
+	if contextData.ProjectsContext != "" {
+		contextParts = append(contextParts, contextData.ProjectsContext)
+	}
 	if len(contextData.RAGResults) > 0 {
 		contextParts = append(contextParts, formatRAGResults(contextData.RAGResults, enrichedQuery))
 	}
@@ -253,6 +259,7 @@ func (l *Laplace) loadContextData(
 		// initialize, and the prompt must not steer the model to a dead tool.
 		ReadURL:    l.cfg.ToolConfigured("read_url"),
 		WatchVideo: l.cfg.ToolConfigured("watch_video"),
+		Projects:   l.cfg.ProjectsActive(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to build system prompt: %w", err)
@@ -265,6 +272,11 @@ func (l *Laplace) loadContextData(
 	if extra := strings.TrimSpace(l.cfg.Bot.SystemPromptExtra); extra != "" {
 		data.BaseSystemPrompt += "\n\n<instance_context>\n" + extra + "\n</instance_context>"
 	}
+
+	// Project cards: open projects are offered to the reranker, and the
+	// chosen cards are rendered after retrieval.
+	openProjects, sessionStart := l.loadOpenProjects(ctx, userID, unprocessedHistory)
+	var selectedProjectIDs []int64
 
 	// RAG Retrieval
 	if l.cfg.RAG.Enabled {
@@ -292,6 +304,7 @@ func (l *Laplace) loadContextData(
 			Source:         "auto",
 			MediaParts:     mediaParts,
 		}
+		opts.ProjectCandidates = projectCandidates(openProjects, sessionStart)
 
 		result, debugInfo, err := l.ragService.Retrieve(ctx, userID, rawQuery, opts)
 		if err != nil {
@@ -304,10 +317,13 @@ func (l *Laplace) loadContextData(
 			data.ArtifactResults = result.Artifacts               // v0.5.2
 			data.SelectedArtifactIDs = result.SelectedArtifactIDs // v0.6.0: IDs selected by reranker for full content loading
 			data.RelevantPeople = result.People                   // v0.5.1: selected by reranker
+			selectedProjectIDs = result.ProjectIDs
+			l.renderProjects(ctx, data, openProjects, selectedProjectIDs, sessionStart)
 			data.RAGResults = fitTopicsToMemoryBudget(
 				deduplicateTopics(result.Topics, recentHistory),
 				data.ArtifactResults,
 				data.RelevantPeople,
+				data.ProjectsContext,
 				memoryQuery,
 				l.cfg.RAG.AnswerMemoryTokenBudget,
 			)
@@ -317,16 +333,23 @@ func (l *Laplace) loadContextData(
 			data.RAGInfo = debugInfo
 		}
 	}
+	if data.ProjectsContext == "" {
+		// RAG off or failed: the session carry-over still applies.
+		l.renderProjects(ctx, data, openProjects, selectedProjectIDs, sessionStart)
+	}
 
 	return data, nil
 }
 
 // fitTopicsToMemoryBudget keeps complete topics in retrieval order.
-func fitTopicsToMemoryBudget(topics []rag.TopicSearchResult, artifacts []rag.ArtifactResult, people []storage.Person, query string, budget int) []rag.TopicSearchResult {
+func fitTopicsToMemoryBudget(topics []rag.TopicSearchResult, artifacts []rag.ArtifactResult, people []storage.Person, projectsContext string, query string, budget int) []rag.TopicSearchResult {
 	if budget <= 0 || len(topics) == 0 {
 		return topics
 	}
 	var fixed []string
+	if projectsContext != "" {
+		fixed = append(fixed, projectsContext)
+	}
 	if len(artifacts) > 0 {
 		fixed = append(fixed, formatArtifactResults(artifacts, query))
 	}

@@ -744,6 +744,14 @@ func (c *Config) ToolConfigured(name string) bool {
 	return false
 }
 
+// ProjectsActive reports whether project cards are on: the feature is enabled
+// and its manage_project tool is exposed. A deployment with its own tools list
+// that omits manage_project gets no project context either, so the model is
+// never shown cards it has no way to update.
+func (c *Config) ProjectsActive() bool {
+	return c.Projects.Enabled && c.ToolConfigured("manage_project")
+}
+
 // DisableTool removes a tool from the exposed tools list. Used at startup when
 // a tool's backing dependency failed to initialize (e.g. read_url without a
 // fetcher): dropping it here keeps the tool schema and the system prompt
@@ -762,6 +770,77 @@ func (c *Config) DisableTool(name string) {
 // Backend selects the implementation; there is deliberately no automatic
 // fallback between backends — a silent downgrade would mask credit exhaustion
 // and produce mysteriously degraded extractions.
+// ProjectsConfig controls project cards: structured, provenance-tagged state
+// of the user's ongoing efforts (a sweater, a renovation, a treatment course),
+// kept by the chat model through the manage_project tool.
+type ProjectsConfig struct {
+	// Enabled gates the whole feature: the manage_project tool, the project
+	// index in the system prompt, and project candidates in retrieval.
+	Enabled bool `yaml:"enabled" env:"LAPLACED_PROJECTS_ENABLED"`
+	// MaxActive caps active projects per user; creating or resuming one more
+	// asks the model to pause or complete another first. Paused projects do
+	// not count.
+	MaxActive int `yaml:"max_active" env:"LAPLACED_PROJECTS_MAX_ACTIVE"`
+	// MaxCardsInContext caps how many full cards ride in one turn's context.
+	MaxCardsInContext int `yaml:"max_cards_in_context" env:"LAPLACED_PROJECTS_MAX_CARDS_IN_CONTEXT"`
+	// MaxEntries caps the entries of one card.
+	MaxEntries int `yaml:"max_entries" env:"LAPLACED_PROJECTS_MAX_ENTRIES"`
+	// MaxCardChars caps the rendered size of one card; a write that would
+	// exceed it is rejected with a request to condense.
+	MaxCardChars int `yaml:"max_card_chars" env:"LAPLACED_PROJECTS_MAX_CARD_CHARS"`
+	// StaleAfter auto-pauses an active project nobody touched for this long
+	// (Go duration, e.g. "720h"). Empty or "0" disables auto-pause.
+	StaleAfter string `yaml:"stale_after" env:"LAPLACED_PROJECTS_STALE_AFTER"`
+	// ArchivistUpdates lets the background archivist edit cards from archived
+	// sessions. Reserved: the write path exists (actor "archivist"), but no
+	// archivist integration uses it yet.
+	ArchivistUpdates bool `yaml:"archivist_updates" env:"LAPLACED_PROJECTS_ARCHIVIST_UPDATES"`
+}
+
+// GetMaxActive returns MaxActive with its default.
+func (c ProjectsConfig) GetMaxActive() int {
+	if c.MaxActive <= 0 {
+		return 6
+	}
+	return c.MaxActive
+}
+
+// GetMaxCardsInContext returns MaxCardsInContext with its default.
+func (c ProjectsConfig) GetMaxCardsInContext() int {
+	if c.MaxCardsInContext <= 0 {
+		return 2
+	}
+	return c.MaxCardsInContext
+}
+
+// GetMaxEntries returns MaxEntries with its default.
+func (c ProjectsConfig) GetMaxEntries() int {
+	if c.MaxEntries <= 0 {
+		return 40
+	}
+	return c.MaxEntries
+}
+
+// GetMaxCardChars returns MaxCardChars with its default.
+func (c ProjectsConfig) GetMaxCardChars() int {
+	if c.MaxCardChars <= 0 {
+		return 4000
+	}
+	return c.MaxCardChars
+}
+
+// GetStaleAfter returns the auto-pause age, 0 when disabled or invalid.
+func (c ProjectsConfig) GetStaleAfter() time.Duration {
+	if c.StaleAfter == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(c.StaleAfter)
+	if err != nil || d < 0 {
+		return 0
+	}
+	return d
+}
+
 type FetcherConfig struct {
 	// Backend: "firecrawl" (api.firecrawl.dev REST scrape, JS rendering,
 	// 1 credit/page) or "raw" (plain HTTP + text extraction, no external
@@ -1121,6 +1200,7 @@ type Config struct {
 	RAG        RAGConfig        `yaml:"rag"`
 	Tools      []ToolConfig     `yaml:"tools"`
 	Fetcher    FetcherConfig    `yaml:"fetcher"`
+	Projects   ProjectsConfig   `yaml:"projects"`
 	Bot        BotConfig        `yaml:"bot"`
 	Database   struct {
 		// Driver selects the storage backend: "sqlite" (default) or "postgres".
@@ -1192,6 +1272,12 @@ func Load(path string) (*Config, error) {
 	// Override with environment variables using cleanenv
 	if err := cleanenv.ReadEnv(&cfg); err != nil {
 		return nil, err
+	}
+
+	// A disabled feature must not leave its tool behind: the schema and the
+	// prompt protocol both follow the tools list.
+	if !cfg.Projects.Enabled {
+		cfg.DisableTool("manage_project")
 	}
 
 	return &cfg, nil

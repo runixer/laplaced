@@ -19,6 +19,7 @@ import (
 	"github.com/runixer/laplaced/internal/i18n"
 	"github.com/runixer/laplaced/internal/llm"
 	"github.com/runixer/laplaced/internal/obs"
+	"github.com/runixer/laplaced/internal/projects"
 	"github.com/runixer/laplaced/internal/rag"
 	"github.com/runixer/laplaced/internal/storage"
 )
@@ -103,6 +104,10 @@ type ToolExecutor struct {
 
 	// translator renders the watch_video prompt in the bot's language.
 	translator *i18n.Translator
+
+	// projectSvc backs the manage_project tool (wired via SetProjectService;
+	// nil → the tool reports that project cards are unavailable).
+	projectSvc *projects.Service
 }
 
 // ImageGenerator is the narrow interface performImageGeneration needs from
@@ -298,6 +303,10 @@ func (e *ToolExecutor) ExecuteToolCall(ctx context.Context, cc CallContext, tool
 	case "read_url":
 		e.logger.Info("Executing read_url tool", "tool", matchedTool.Name, "url", args["url"])
 		return e.performReadURL(ctx, cc, args)
+
+	case "manage_project":
+		e.logger.Info("Executing manage project tool", "tool", matchedTool.Name, "action", args["action"])
+		return e.performManageProject(ctx, cc, arguments)
 
 	case "watch_video":
 		e.logger.Info("Executing watch_video tool", "tool", matchedTool.Name, "url", args["url"], "rewatch", args["rewatch"])

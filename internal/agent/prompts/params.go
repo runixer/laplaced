@@ -70,6 +70,8 @@ type RerankerParams struct {
 	MaxCandidates int    // Maximum candidates to load
 	MaxPeople     int    // v0.6.0 - Maximum people in final selection
 	MaxArtifacts  int    // v0.6.0 - Maximum artifacts in final selection
+	HasProjects   bool   // project candidates present → emit the projects section
+	MaxProjects   int    // Maximum projects in final selection
 }
 
 // RerankerUserParams for rag.reranker_user_prompt template.
@@ -81,6 +83,7 @@ type RerankerUserParams struct {
 	Candidates         string // Formatted candidate list (ID | Date | Size | Topic)
 	PeopleCandidates   string // Formatted people candidate list (v0.5.1)
 	ArtifactCandidates string // Formatted artifact candidate list (v0.6.0)
+	ProjectCandidates  string // Formatted open-project list (empty when the user has none)
 }
 
 // ArchivistParams for memory.system_prompt template.
@@ -107,6 +110,7 @@ type LaplaceParams struct {
 	IsChannel    bool   // multi-participant channel scope → emit channel-context framing (Phase 6)
 	ReadURL      bool   // read_url tool exposed in cfg.Tools → emit the READ protocol section
 	WatchVideo   bool   // watch_video tool exposed in cfg.Tools → emit the WATCH protocol section
+	Projects     bool   // project cards active (cfg.ProjectsActive) → emit the PROJECTS protocol section
 }
 
 // ExtractorParams for extractor.system_prompt template.

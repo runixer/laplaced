@@ -22,6 +22,7 @@ import (
 	"github.com/runixer/laplaced/internal/files"
 	"github.com/runixer/laplaced/internal/i18n"
 	"github.com/runixer/laplaced/internal/llm"
+	"github.com/runixer/laplaced/internal/projects"
 	"github.com/runixer/laplaced/internal/rag"
 	"github.com/runixer/laplaced/internal/storage"
 	"github.com/runixer/laplaced/internal/telegram"
@@ -173,6 +174,11 @@ func (b *Bot) SetAgentLogger(logger *agentlog.Logger) {
 }
 
 // SetLaplaceAgent sets the Laplace chat agent
+// SetProjectService wires project cards into the manage_project tool.
+func (b *Bot) SetProjectService(svc *projects.Service) {
+	b.toolExecutor.SetProjectService(svc)
+}
+
 func (b *Bot) SetLaplaceAgent(agent *laplace.Laplace) {
 	b.laplaceAgent = agent
 }

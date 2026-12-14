@@ -279,6 +279,7 @@ func saveTrace(
 			"tool_calls":     string(toolCallsJSON),
 			"candidates_in":  len(tr.candidates),
 			"candidates_out": len(tr.selectedTopics),
+			"projects":       tr.selectedProjects,
 		},
 		Success:      isSuccess,
 		ErrorMessage: errorMsg,

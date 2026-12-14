@@ -16,7 +16,7 @@ func TestFitTopicsToMemoryBudgetKeepsWholeTopics(t *testing.T) {
 	}
 	firstTokens := (len([]rune(formatRAGResults(topics[:1], "query"))) + 3) / 4
 
-	selected := fitTopicsToMemoryBudget(topics, nil, nil, "query", firstTokens)
+	selected := fitTopicsToMemoryBudget(topics, nil, nil, "", "query", firstTokens)
 
 	assert.Len(t, selected, 1)
 	assert.Equal(t, int64(1), selected[0].Topic.ID)

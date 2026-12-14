@@ -199,5 +199,10 @@ type ContextData struct {
 	SelectedArtifactIDs []int64              // v0.6.0: Artifact IDs selected by reranker for full content loading
 	RAGInfo             *rag.RetrievalDebugInfo
 	RelevantPeople      []storage.Person // v0.5.1: People selected by reranker
-	TokenEstimates      ContextTokenEstimates
+	// ProjectsContext is the rendered <user_projects> block: the index of open
+	// projects plus the full cards chosen for this turn ("" when none).
+	ProjectsContext string
+	// ProjectCardIDs are the projects whose full card is in ProjectsContext.
+	ProjectCardIDs []int64
+	TokenEstimates ContextTokenEstimates
 }

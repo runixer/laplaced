@@ -91,3 +91,30 @@ func FormatPeopleForReranker(candidates []PersonCandidate) string {
 	}
 	return storage.FormatPeople(candidatePeople, "") // Plain list without XML wrapper
 }
+
+// formatProjectCandidates formats open projects for the LLM prompt.
+// Format: [Project:ID] title | status | summary | updated DATE [| SESSION]
+// SESSION, like for artifacts, sits away from the ID slot so it is not
+// copied as an ID.
+func formatProjectCandidates(candidates []ProjectCandidate) string {
+	if len(candidates) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	for _, c := range candidates {
+		p := c.Project
+		fmt.Fprintf(&sb, "[Project:%d] %s | %s", c.ProjectID, p.Title, p.Status)
+		if p.Summary != "" {
+			fmt.Fprintf(&sb, " | %s", p.Summary)
+		}
+		if p.NextStep != "" {
+			fmt.Fprintf(&sb, " | next: %s", p.NextStep)
+		}
+		fmt.Fprintf(&sb, " | updated %s", p.UpdatedAt.Format("2006-01-02"))
+		if c.IsSession {
+			sb.WriteString(" | SESSION")
+		}
+		sb.WriteByte('\n')
+	}
+	return sb.String()
+}

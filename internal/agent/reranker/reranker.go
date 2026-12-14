@@ -95,6 +95,8 @@ func (r *Reranker) Execute(ctx context.Context, req *agent.Request) (*agent.Resp
 	personCandidates, _ := req.Params[ParamPersonCandidates].([]PersonCandidate)
 	// v0.6.0: Optional artifact candidates
 	artifactCandidates, _ := req.Params[ParamArtifactCandidates].([]ArtifactCandidate)
+	// Optional open-project candidates
+	projectCandidates, _ := req.Params[ParamProjectCandidates].([]ProjectCandidate)
 
 	contextualizedQuery, _ := req.Params[ParamContextualizedQuery].(string)
 	originalQuery, _ := req.Params[ParamOriginalQuery].(string)
@@ -111,7 +113,7 @@ func (r *Reranker) Execute(ctx context.Context, req *agent.Request) (*agent.Resp
 	}
 	startedAt := time.Now()
 	runStats := &rerankRunStats{}
-	result, fallbackReason, inputTokensEstimated, err := r.rerank(ctx, userID, candidates, personCandidates, artifactCandidates, contextualizedQuery, originalQuery, currentMessages, userProfile, recentTopics, mediaParts, referenceTime, runStats)
+	result, fallbackReason, inputTokensEstimated, err := r.rerank(ctx, userID, candidates, personCandidates, artifactCandidates, projectCandidates, contextualizedQuery, originalQuery, currentMessages, userProfile, recentTopics, mediaParts, referenceTime, runStats)
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +126,7 @@ func (r *Reranker) Execute(ctx context.Context, req *agent.Request) (*agent.Resp
 			"topics_count":    len(result.Topics),
 			"people_count":    len(result.People),
 			"artifacts_count": len(result.Artifacts),
+			"projects_count":  len(result.Projects),
 			// Non-empty when the result came from a fallback path (model_empty,
 			// llm_error, ...). Matches the reranker.fallback_reason span
 			// attribute; the rag layer turns it into a Prometheus counter.
@@ -155,6 +158,7 @@ func (r *Reranker) rerank(
 	candidates []Candidate,
 	personCandidates []PersonCandidate,
 	artifactCandidates []ArtifactCandidate,
+	projectCandidates []ProjectCandidate,
 	contextualizedQuery string,
 	originalQuery string,
 	currentMessages string,
@@ -210,6 +214,7 @@ func (r *Reranker) rerank(
 			keptTopics, keptPeople, keptArtifacts int
 			keptArtifactsSession                  int
 			sessionIDRecovered                    int
+			rawProjects, keptProjects             int
 		)
 		if tr != nil {
 			reason = tr.fallbackReason
@@ -220,6 +225,8 @@ func (r *Reranker) rerank(
 			keptPeople = tr.modelKeptPeople
 			keptArtifacts = tr.modelKeptArtifacts
 			keptArtifactsSession = tr.modelKeptArtifactsSession
+			rawProjects = tr.modelRawProjects
+			keptProjects = tr.modelKeptProjects
 			sessionIDRecovered = tr.sessionIDRecovered
 			if tr.tracker != nil {
 				llmCalls = tr.tracker.TurnCount()
@@ -258,6 +265,9 @@ func (r *Reranker) rerank(
 			attribute.Int("reranker.candidates_in.artifacts", len(artifactCandidates)),
 			attribute.Int("reranker.candidates_in.artifacts.session", sessionInputCount),
 			attribute.Int("reranker.candidates_in.media", len(mediaParts)),
+			attribute.Int("reranker.candidates_in.projects", len(projectCandidates)),
+			attribute.Int("reranker.model_raw_count.projects", rawProjects),
+			attribute.Int("reranker.model_kept.projects", keptProjects),
 			attribute.Int("reranker.model_raw_count.topics", rawTopics),
 			attribute.Int("reranker.model_raw_count.people", rawPeople),
 			attribute.Int("reranker.model_raw_count.artifacts", rawArtifacts),
@@ -288,6 +298,10 @@ func (r *Reranker) rerank(
 				obs.RecordContent(span, "reranker.candidates_input",
 					formatCandidatesForReranker(candidates))
 			}
+			if len(projectCandidates) > 0 {
+				obs.RecordContent(span, "reranker.project_candidates_input",
+					formatProjectCandidates(projectCandidates))
+			}
 			if len(personCandidates) > 0 {
 				obs.RecordContent(span, "reranker.people_candidates_input",
 					FormatPeopleForReranker(personCandidates))
@@ -317,7 +331,7 @@ func (r *Reranker) rerank(
 
 	// v0.6.0: Use LLM reranking if we have any candidates (topics, people, or artifacts)
 	// Only fallback immediately if ALL candidate lists are empty
-	if !cfg.Enabled || (len(candidates) == 0 && len(personCandidates) == 0 && len(artifactCandidates) == 0) {
+	if !cfg.Enabled || (len(candidates) == 0 && len(personCandidates) == 0 && len(artifactCandidates) == 0 && len(projectCandidates) == 0) {
 		return fallbackToVectorTop(r.cfg, candidates, personCandidates, artifactCandidates, cfg.Topics.Max, logger), "", 0, nil
 	}
 
@@ -352,6 +366,11 @@ func (r *Reranker) rerank(
 	peopleMap := buildPeopleMap(personCandidates)
 	// v0.6.0: Build artifact candidate map
 	artifactsMap := buildArtifactsMap(artifactCandidates)
+	projectsMap := make(map[int64]ProjectCandidate, len(projectCandidates))
+	for _, pc := range projectCandidates {
+		projectsMap[pc.ProjectID] = pc
+	}
+	maxProjects := r.cfg.Projects.GetMaxCardsInContext()
 
 	// Build initial prompt
 	lang := r.cfg.Bot.Language
@@ -368,6 +387,8 @@ func (r *Reranker) rerank(
 		MaxCandidates: selectCandidatesMax,
 		MaxPeople:     cfg.People.Max,
 		MaxArtifacts:  cfg.Artifacts.Max,
+		HasProjects:   len(projectCandidates) > 0,
+		MaxProjects:   maxProjects,
 	})
 	if err != nil {
 		return nil, "", 0, fmt.Errorf("failed to build reranker system prompt: %w", err)
@@ -375,6 +396,7 @@ func (r *Reranker) rerank(
 
 	peopleCandidatesList := FormatPeopleForReranker(personCandidates)
 	artifactsCandidatesList := formatArtifactCandidates(artifactCandidates)
+	projectCandidatesList := formatProjectCandidates(projectCandidates)
 	buildUserPrompt := func(topicCandidates []Candidate) (string, error) {
 		return r.translator.GetTemplate(lang, "rag.reranker_user_prompt", prompts.RerankerUserParams{
 			Date:               referenceTime.Format("2006-01-02"),
@@ -384,6 +406,7 @@ func (r *Reranker) rerank(
 			Candidates:         formatCandidatesForReranker(topicCandidates),
 			PeopleCandidates:   peopleCandidatesList,
 			ArtifactCandidates: artifactsCandidatesList,
+			ProjectCandidates:  projectCandidatesList,
 		})
 	}
 
@@ -756,13 +779,15 @@ func (r *Reranker) rerank(
 		tr.modelRawTopics = len(result.Topics)
 		tr.modelRawPeople = len(result.People)
 		tr.modelRawArtifacts = len(result.Artifacts)
-		rawCount := tr.modelRawTopics + tr.modelRawPeople + tr.modelRawArtifacts
+		tr.modelRawProjects = len(result.Projects)
+		rawCount := tr.modelRawTopics + tr.modelRawPeople + tr.modelRawArtifacts + tr.modelRawProjects
 
 		// Capture the raw IDs the model returned BEFORE filtering, so the
 		// span event below can show the kept-vs-hallucinated split per type.
 		rawTopicIDs := collectIDs(result.Topics, func(t TopicSelection) string { return t.ID }, parseTopicID)
 		rawPeopleIDs := collectIDs(result.People, func(p PersonSelection) string { return p.ID }, parsePersonID)
 		rawArtifactIDs := collectIDs(result.Artifacts, func(a ArtifactSelection) string { return a.ID }, parseArtifactID)
+		rawProjectIDs := collectIDs(result.Projects, func(p ProjectSelection) string { return p.ID }, parseProjectID)
 
 		// Validate topics and people
 		result = filterValidTopics(userID, result, candidateMap, logger)
@@ -771,15 +796,18 @@ func (r *Reranker) rerank(
 		// malformed IDs onto real session candidates before validation drops them.
 		result, tr.sessionIDRecovered = recoverSessionArtifactIDs(userID, result, artifactCandidates, logger)
 		result = filterValidArtifacts(userID, result, artifactsMap, logger)
+		result = filterValidProjects(result, projectsMap, maxProjects)
 
 		tr.modelKeptTopics = len(result.Topics)
 		tr.modelKeptPeople = len(result.People)
 		tr.modelKeptArtifacts = len(result.Artifacts)
 		tr.modelKeptArtifactsSession = countSessionKept(result.Artifacts, artifactsMap)
+		tr.modelKeptProjects = len(result.Projects)
 
 		keptTopicIDs := collectIDs(result.Topics, func(t TopicSelection) string { return t.ID }, parseTopicID)
 		keptPeopleIDs := collectIDs(result.People, func(p PersonSelection) string { return p.ID }, parsePersonID)
 		keptArtifactIDs := collectIDs(result.Artifacts, func(a ArtifactSelection) string { return a.ID }, parseArtifactID)
+		keptProjectIDs := collectIDs(result.Projects, func(p ProjectSelection) string { return p.ID }, parseProjectID)
 
 		// Unconditional span event with the raw/kept/hallucinated split per
 		// type. IDs are autoincrement integers — no PII — so this event runs
@@ -797,8 +825,10 @@ func (r *Reranker) rerank(
 			attribute.Int64Slice("hallucinated.topics", diffIDs(rawTopicIDs, keptTopicIDs)),
 			attribute.Int64Slice("hallucinated.people", diffIDs(rawPeopleIDs, keptPeopleIDs)),
 			attribute.Int64Slice("hallucinated.artifacts", diffIDs(rawArtifactIDs, keptArtifactIDs)),
+			attribute.Int64Slice("raw.projects", rawProjectIDs),
+			attribute.Int64Slice("kept.projects", keptProjectIDs),
 		))
-		if len(result.Topics) == 0 && len(result.People) == 0 && len(result.Artifacts) == 0 {
+		if len(result.Topics) == 0 && len(result.People) == 0 && len(result.Artifacts) == 0 && len(result.Projects) == 0 {
 			// The model gave us a clear "nothing here" answer (either empty
 			// arrays or only invalid IDs). Respect it instead of overriding
 			// with vector-top — otherwise we leak top-N artifacts/people by
@@ -827,12 +857,15 @@ func (r *Reranker) rerank(
 			"people_out", len(result.People),
 			"artifacts_candidates_in", len(artifactCandidates),
 			"artifacts_out", len(result.Artifacts),
+			"projects_candidates_in", len(projectCandidates),
+			"projects_out", len(result.Projects),
 			"tool_calls", iterations,
 			"duration_ms", int(time.Since(startTime).Milliseconds()),
 			"cost_usd", tr.tracker.TotalCostValue(),
 		)
 
 		tr.selectedTopics = result.Topics
+		tr.selectedProjects = result.Projects
 		tr.selectedPeople = result.People
 		tr.selectedArtifacts = result.Artifacts
 		saveTrace(ctx, r.agentLogger, logger, userID, originalQuery, contextualizedQuery, tr, startTime, cfg.GetModel(r.cfg.Agents.Default.Model))

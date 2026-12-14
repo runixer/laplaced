@@ -74,11 +74,48 @@ func parseResponse(content string, logger *slog.Logger) (*Result, error) {
 		artifacts = parseArtifactArray(resp.Artifacts, logger)
 	}
 
+	var projects []ProjectSelection
+	if len(resp.ProjectIDs) > 0 {
+		projects = parseProjectArray(resp.ProjectIDs)
+	}
+	if len(projects) == 0 && len(resp.Projects) > 0 {
+		projects = parseProjectArray(resp.Projects)
+	}
+
 	return &Result{
 		Topics:    topics,
 		People:    people,
 		Artifacts: artifacts,
+		Projects:  projects,
 	}, nil
+}
+
+// parseProjectArray parses project selections. Each element may be an
+// object {"id": "Project:3", "reason": "..."}, a string ("Project:3" or "3")
+// or a bare number; the forms may be mixed. Unreadable elements are skipped.
+func parseProjectArray(data json.RawMessage) []ProjectSelection {
+	var items []json.RawMessage
+	if err := json.Unmarshal(data, &items); err != nil {
+		return nil
+	}
+	out := make([]ProjectSelection, 0, len(items))
+	for _, item := range items {
+		var obj ProjectSelection
+		if err := json.Unmarshal(item, &obj); err == nil && obj.ID != "" {
+			out = append(out, obj)
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(item, &s); err == nil && s != "" {
+			out = append(out, ProjectSelection{ID: s})
+			continue
+		}
+		var n int64
+		if err := json.Unmarshal(item, &n); err == nil {
+			out = append(out, ProjectSelection{ID: fmt.Sprintf("Project:%d", n)})
+		}
+	}
+	return out
 }
 
 // parseTopicArray parses topics from JSON with format detection.

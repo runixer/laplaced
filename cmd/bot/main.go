@@ -395,6 +395,9 @@ func run() int {
 	}
 	b.SetAgentLogger(services.AgentLogger)
 	b.SetLaplaceAgent(services.LaplaceAgent)
+	if services.ProjectService != nil {
+		b.SetProjectService(services.ProjectService)
+	}
 	b.SetReactorAgent(services.ReactorAgent)
 
 	// Set file handler on bot's file processor if enabled
@@ -481,6 +484,7 @@ func run() int {
 	}
 	webServer.SetAgentLogRepo(store)
 	webServer.SetPeopleRepository(store)   // v0.5.1: People page
+	webServer.SetProjectRepository(store)  // project cards page
 	webServer.SetArtifactRepository(store) // v0.5.2: Artifacts page
 	webServer.SetScopeRepository(store)    // label channel scopes in the selector
 	if cfg.Artifacts.Enabled {
