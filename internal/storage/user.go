@@ -152,6 +152,11 @@ func (s *Store) ResetUserData(userID ScopeID) error {
 		return fmt.Errorf("reset history: %w", err)
 	}
 
+	// 7. Clear project cards
+	if err := s.deleteAllProjectsTx(tx, userID); err != nil {
+		return fmt.Errorf("reset projects: %w", err)
+	}
+
 	return tx.Commit()
 }
 

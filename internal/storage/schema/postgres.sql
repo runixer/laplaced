@@ -384,3 +384,56 @@ CREATE INDEX IF NOT EXISTS idx_outbound_delivery_messages_delivery
     ON outbound_delivery_messages(delivery_id, ordinal);
 CREATE INDEX IF NOT EXISTS idx_outbound_delivery_messages_op
     ON outbound_delivery_messages(op_id, ordinal);
+
+-- Project cards: structured state of the user's ongoing efforts. version is an
+-- optimistic-lock counter; project_events keeps every superseded value.
+CREATE TABLE IF NOT EXISTS projects (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id      uuid NOT NULL,
+    title        text NOT NULL,
+    status       text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'completed', 'archived')),
+    summary      text NOT NULL DEFAULT '',
+    next_step    text NOT NULL DEFAULT '',
+    version      bigint NOT NULL DEFAULT 1,
+    created_at   timestamptz DEFAULT now(),
+    updated_at   timestamptz DEFAULT now(),
+    last_used_at timestamptz,
+    closed_at    timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_projects_user_status ON projects(user_id, status);
+
+CREATE TABLE IF NOT EXISTS project_entries (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id bigint NOT NULL,
+    user_id    uuid NOT NULL,
+    section    text NOT NULL,
+    label      text NOT NULL,
+    value      text NOT NULL,
+    prev_value text,
+    source     text NOT NULL CHECK (source IN ('user', 'source', 'computed', 'agreed')),
+    source_ref text NOT NULL DEFAULT '',
+    note       text NOT NULL DEFAULT '',
+    position   integer NOT NULL DEFAULT 0,
+    created_at timestamptz DEFAULT now(),
+    updated_at timestamptz DEFAULT now(),
+    UNIQUE(project_id, section, label)
+);
+CREATE INDEX IF NOT EXISTS idx_project_entries_project ON project_entries(user_id, project_id, position);
+
+CREATE TABLE IF NOT EXISTS project_events (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id bigint NOT NULL,
+    user_id    uuid NOT NULL,
+    actor      text NOT NULL,
+    op         text NOT NULL,
+    section    text NOT NULL DEFAULT '',
+    label      text NOT NULL DEFAULT '',
+    old_value  text,
+    new_value  text,
+    old_source text,
+    new_source text,
+    reason     text NOT NULL DEFAULT '',
+    trace_id   text,
+    created_at timestamptz DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_project_events_project ON project_events(user_id, project_id, id);
