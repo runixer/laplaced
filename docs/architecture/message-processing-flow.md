@@ -261,6 +261,7 @@ sequenceDiagram
 | `internet_search` | Веб-поиск (по умолчанию `perplexity/sonar-pro`) |
 | `generate_image` | Генерация/редактирование изображений (v0.8.0; см. [image-generation.md](./image-generation.md)) |
 | `generate_video` | Генерация коротких роликов (см. [video-generation.md](./video-generation.md)) |
+| `watch_video` | Просмотр YouTube-ролика, конспект сохраняется артефактом (см. [video-watching.md](./video-watching.md)) |
 | `send_artifacts` | Декларативная отправка user-owned артефактов из trusted inventory; private rich V1 |
 
 Вызовы `generate_image` и `generate_video` выполняются **параллельно** (у каждого

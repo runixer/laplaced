@@ -251,7 +251,8 @@ func (l *Laplace) loadContextData(
 		// The READ protocol section must track actual tool exposure: startup
 		// wiring drops read_url from cfg.Tools when its fetcher fails to
 		// initialize, and the prompt must not steer the model to a dead tool.
-		ReadURL: l.cfg.ToolConfigured("read_url"),
+		ReadURL:    l.cfg.ToolConfigured("read_url"),
+		WatchVideo: l.cfg.ToolConfigured("watch_video"),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to build system prompt: %w", err)

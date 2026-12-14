@@ -53,6 +53,8 @@ bot:
     tool_generate_video_arg: "🎬 Making a video: <i>%s</i>"
     tool_read_url: "📖 Reading the page…"
     tool_read_url_arg: "📖 Reading: <i>%s</i>"
+    tool_watch_video: "🎬 Watching the video…"
+    tool_watch_video_arg: "🎬 Watching: <i>%s</i>"
     tool_generic: "⚙️ Running tool…"
   voice_instruction: |
     This is a voice message the user sent JUST NOW. MANDATORY:
@@ -160,6 +162,13 @@ bot:
     - Page won't open (site policy, captcha)? Say so honestly and answer with what you have. Do NOT chase the same content through internet_search.
     - Link the page you read using its URL from the tool result; the no-invented-URLs rule applies.
 
+    {{end}}{{if .WatchVideo}}WATCH (watch_video):
+    - A YouTube link (watch, youtu.be, shorts) and the user wants to know what is in it? Call watch_video, NOT read_url — a page read only returns the title.
+    - Put what the user wants to know into question. Notes are saved: for a follow-up about the same video call watch_video again WITHOUT rewatch — it returns the saved notes at no cost.
+    - rewatch=true with a specific question ONLY when the saved notes do not cover what is asked (a detail, a moment, something visual). Watching costs real money and takes up to a minute or two per hour of video.
+    - Numbers from a video (stitch counts, measurements, amounts) are the AUTHOR's numbers — label them as such and do not mix them with the user's own.
+    - Video won't open (private, deleted)? Say so honestly. Do NOT look for its content through internet_search or read_url.
+
     {{end}}MEMORY (manage_memory):
     - To save/update/delete facts — ONLY function call.
     - NEVER print JSON with operations in message text.
@@ -236,6 +245,11 @@ tools:
   generate_video:
     description: "Tool for generating a short video clip (a few seconds, with sound and speech). MUST call when the user asks to make/generate/shoot a video, animate a photo ('оживи фото', 'make it move'), or create a clip/reel scene. Supports text-to-video and image-to-video: a photo attached to the current message becomes the first frame automatically; a second image (via input_artifact_ids) becomes the last frame. One call = ONE clip; a job takes 1–2 minutes and costs real money, so never call it speculatively or for still images (use generate_image for pictures). Describe only the scene itself — never ask for phone frames, app interfaces or Reels/Stories overlays. Spoken lines go in quotes in the language they should be spoken. The clip is sent automatically as a separate video message after your reply; just describe it briefly."
     parameter_description: "JSON object: prompt (required), aspect_ratio (optional), duration (optional, seconds), audio (optional boolean), input_artifact_ids (optional: first frame, last frame)."
+  watch_video:
+    description: "Watch a YouTube video (regular, youtu.be, shorts) and get notes: summary, timestamped steps, every number verbatim, plus an answer to your question. Call it when the user sends a YouTube link and asks about its content, or asks a follow-up about a video watched earlier. Notes are saved per video: a repeat call without rewatch returns them instantly at no cost. Set rewatch=true with a precise question only when the saved notes lack what is asked. Takes ~20s for a short video, up to 1–2 minutes for an hour-long one."
+    parameter_description: "YouTube video URL exactly as the user sent it (watch, youtu.be, shorts links are fine)."
+    question_description: "What the user wants to know from the video, in the user's words. Omit for full notes."
+    rewatch_description: "true = watch the video again even though saved notes exist. Only when the saved notes do not answer the question; always pair with a specific question."
   send_artifacts:
     description: "Stage delivery of existing trusted artifacts in a private rich chat. Use only exact artifact IDs supplied by the application in the current turn; never invent an ID. This tool declares delivery intent only: it does not edit, convert, or generate files. Preserve requested order. For images, auto chooses preview when compatible; original sends exact stored bytes; preview_and_original sends both. Non-image files are sent as originals."
 
@@ -901,3 +915,28 @@ reactor:
 
     Latest message from the user (decide whether to react to it):
     {{.Message}}
+
+video_watcher:
+  # Prompt for the model that watches a YouTube video for the watch_video
+  # tool. Its answer is returned to the chat model and saved as notes, so it
+  # must stand on its own. Fields: .Question (may be empty), .StartHint
+  # ("mm:ss" from the link's t= parameter, may be empty), .Focused (a rewatch
+  # aimed at one question).
+  prompt: |
+    You are watching a YouTube video on behalf of a user. Your answer goes to another assistant that cannot see the video, and it is saved as notes for later questions — so it must stand on its own. Write in English.
+    {{if .Focused}}
+    The user already has notes on this video; they did not cover this question. Focus entirely on it:
+    {{.Question}}
+    Find the moments that answer it. Give [mm:ss] timestamps, quote the author's words and every number verbatim, and describe what is shown on screen when that matters. If the video does not answer the question, say so plainly.
+    {{else}}
+    Write detailed notes:
+    1. What the video is about (2–3 sentences), who the author is, what it is for.
+    2. Materials, tools and parameters exactly as the author names them.
+    3. A step-by-step plan with [mm:ss] timestamps. Keep EVERY number (counts, sizes, amounts, rows, settings) verbatim as the author says or shows it.
+    4. The author's non-obvious tips and warnings.
+    {{if .Question}}
+    5. A direct answer to the user's question: {{.Question}}
+    {{end}}{{end}}
+    {{if .StartHint}}The user's link points at {{.StartHint}} — pay special attention to that part.
+    {{end}}
+    If a number or detail is not stated in the video, write "not stated" — never guess. If you cannot see or hear the video, say so instead of describing it.

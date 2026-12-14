@@ -41,6 +41,7 @@ var toolArgField = map[string]string{
 	"generate_image":  "prompt",
 	"generate_video":  "prompt",
 	"read_url":        "url",
+	"watch_video":     "url",
 }
 
 // streamSinkMode is a tag describing the current presentation state of the
