@@ -72,3 +72,27 @@ func TestVideoJob_Terminal(t *testing.T) {
 		assert.Equal(t, want, VideoJob{Status: status}.Terminal(), status)
 	}
 }
+
+// TestVideoClient_JobIDStaysOneSegment: a job id comes from the upstream
+// response; one with path separators must not escape /videos/<id>.
+func TestVideoClient_JobIDStaysOneSegment(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.EscapedPath())
+		if r.URL.EscapedPath() == "/api/v1/videos/..%2Fadmin/content" {
+			_, _ = w.Write([]byte("bytes"))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"x","status":"pending"}`))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(slog.New(slog.NewJSONHandler(io.Discard, nil)), "k", "", server.URL+"/api/v1", nil)
+	require.NoError(t, err)
+
+	_, err = client.GetVideo(context.Background(), "../admin")
+	require.NoError(t, err)
+	_, err = client.GetVideoContent(context.Background(), "../admin", 0)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/api/v1/videos/..%2Fadmin", "/api/v1/videos/..%2Fadmin/content"}, paths)
+}
