@@ -146,7 +146,7 @@ func (c *clientImpl) GetVideo(ctx context.Context, jobID string) (job VideoJob, 
 		span.End()
 	}()
 
-	endpoint, err := url.JoinPath(c.apiEndpoint, "videos", jobID)
+	endpoint, err := url.JoinPath(c.apiEndpoint, "videos", url.PathEscape(jobID))
 	if err != nil {
 		return VideoJob{}, err
 	}
@@ -177,7 +177,7 @@ func (c *clientImpl) GetVideoContent(ctx context.Context, jobID string, index in
 		span.End()
 	}()
 
-	endpoint, err := url.JoinPath(c.apiEndpoint, "videos", jobID, "content")
+	endpoint, err := url.JoinPath(c.apiEndpoint, "videos", url.PathEscape(jobID), "content")
 	if err != nil {
 		return nil, err
 	}

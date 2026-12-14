@@ -875,9 +875,10 @@ func TestToHTML_LinkifyInsideEmphasis(t *testing.T) {
 	}
 }
 
-// TestToHTML_RepeatedTableDelimitersStayLinear guards the patched table
-// parser (gfm_table.go): model output that loops on delimiter rows must parse
-// in linear time and keep the text above the table.
+// TestToHTML_RepeatedTableDelimitersStayLinear guards against the goldmark
+// table parser regression fixed in v2.1.17 (yuin/goldmark#611): model output
+// that loops on delimiter rows must parse in linear time and keep the text
+// above the table.
 func TestToHTML_RepeatedTableDelimitersStayLinear(t *testing.T) {
 	input := "a\n|x|\n|-|\n" + strings.Repeat("|-|\n", 3000)
 	start := time.Now()
