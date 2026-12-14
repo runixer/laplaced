@@ -153,6 +153,9 @@ type ToolCallContext struct {
 	// can answer "which turn dispatched this tool" without matching by
 	// timestamp. Zero/unset is acceptable for non-laplace callers.
 	Iteration int
+	// ChatModel is the model this turn runs on (user overrides applied).
+	// Tools that call a model on the user's behalf (watch_video) reuse it.
+	ChatModel string
 }
 
 // ToolResult is the richer return type for tool execution. Content is fed back

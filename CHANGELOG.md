@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The bot can watch YouTube videos (including Shorts and link-only videos) and remembers what was in them for follow-up questions.
+
 ## [0.12.1] - 2026-11-05
 
 ### Added

@@ -4,6 +4,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/runixer/laplaced/internal/agent/prompts"
 	"github.com/runixer/laplaced/internal/config"
 	"github.com/runixer/laplaced/internal/i18n"
 	"github.com/stretchr/testify/assert"
@@ -363,4 +364,56 @@ func TestBuildTools_ReadURLSchema(t *testing.T) {
 	assert.NotEmpty(t, urlProp["description"])
 	assert.NotContains(t, props, "query")
 	assert.Equal(t, []string{"url"}, params["required"])
+}
+
+func TestBuildTools_WatchVideoSchema(t *testing.T) {
+	for _, lang := range []string{"en", "ru"} {
+		t.Run(lang, func(t *testing.T) {
+			translator, err := i18n.NewTranslator(lang)
+			require.NoError(t, err)
+
+			cfg := &config.Config{Bot: config.BotConfig{Language: lang}, Tools: []config.ToolConfig{{Name: "watch_video"}}}
+			tools := BuildTools(cfg, translator)
+			require.Len(t, tools, 1)
+			assert.Equal(t, "watch_video", tools[0].Function.Name)
+			assert.NotEqual(t, "tools.watch_video.description", tools[0].Function.Description, "description must be localized")
+			assert.Contains(t, tools[0].Function.Description, "rewatch")
+
+			params, ok := tools[0].Function.Parameters.(map[string]interface{})
+			require.True(t, ok)
+			props, ok := params["properties"].(map[string]interface{})
+			require.True(t, ok)
+			assert.Equal(t, []string{"url"}, params["required"])
+			for name, typ := range map[string]string{"url": "string", "question": "string", "rewatch": "boolean"} {
+				prop, ok := props[name].(map[string]interface{})
+				require.True(t, ok, "%s property missing", name)
+				assert.Equal(t, typ, prop["type"], name)
+				desc, _ := prop["description"].(string)
+				assert.NotEmpty(t, desc, name)
+				assert.NotContains(t, desc, "tools.watch_video.", "%s description must be localized", name)
+			}
+			assert.NotContains(t, props, "query")
+		})
+	}
+}
+
+// TestSystemPrompt_WatchSectionTracksTool checks the WATCH protocol section
+// appears only when watch_video is exposed, in both languages.
+func TestSystemPrompt_WatchSectionTracksTool(t *testing.T) {
+	for _, lang := range []string{"en", "ru"} {
+		t.Run(lang, func(t *testing.T) {
+			translator, err := i18n.NewTranslator(lang)
+			require.NoError(t, err)
+			render := func(watch bool) string {
+				t.Helper()
+				p, err := translator.GetTemplate(lang, "bot.system_prompt", prompts.LaplaceParams{
+					Date: "2026-12-14", BotName: "Bot", ReadURL: true, WatchVideo: watch,
+				})
+				require.NoError(t, err)
+				return p
+			}
+			assert.Contains(t, render(true), "(watch_video):")
+			assert.NotContains(t, render(false), "watch_video")
+		})
+	}
 }

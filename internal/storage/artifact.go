@@ -439,6 +439,15 @@ func (s *Store) GetArtifacts(filter ArtifactFilter, limit, offset int) ([]Artifa
 		countArgs = append(countArgs, filter.FileType)
 		args = append(args, filter.FileType)
 	}
+	if filter.OriginalNamePrefix != "" {
+		// substr() instead of LIKE: LIKE is case-insensitive on SQLite and
+		// treats _ and % as wildcards. substr counts characters on both
+		// backends; the prefixes used here are ASCII.
+		prefixLen := len([]rune(filter.OriginalNamePrefix))
+		whereClause += " AND substr(original_name, 1, ?) = ?"
+		countArgs = append(countArgs, prefixLen, filter.OriginalNamePrefix)
+		args = append(args, prefixLen, filter.OriginalNamePrefix)
+	}
 
 	// Count query first
 	countQuery := `SELECT COUNT(*) FROM artifacts WHERE ` + whereClause
@@ -458,7 +467,7 @@ func (s *Store) GetArtifacts(filter ArtifactFilter, limit, offset int) ([]Artifa
 			context_load_count, last_loaded_at, user_context
 		FROM artifacts
 		WHERE ` + whereClause + `
-		ORDER BY created_at DESC LIMIT ? OFFSET ?`
+		ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
 	args = append(args, limit, offset)
 
 	rows, err := s.query(query, args...)

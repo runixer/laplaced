@@ -332,6 +332,25 @@ agents:
     generate_audio: true           # speech/ambience by default; the tool call can turn it off
     max_concurrent: 2
 
+  # Video watcher - backs the watch_video tool: a YouTube link goes to a
+  # Gemini model as a video_url part and comes back as notes (summary,
+  # timestamped steps, every number verbatim). The notes are saved as a text
+  # artifact, so follow-up questions reuse them instead of watching again.
+  #
+  # Measured on OpenRouter: ~100 prompt tokens per second of video (sound
+  # included); a 57-minute video costs ~$0.24 on gemini-3.7-flash (46s) and
+  # ~$0.62 on gemini-4-hydrogen (83s). OpenRouter does not forward
+  # media_resolution/fps, so cost grows linearly with length; the model's
+  # context caps videos at roughly 2.5 hours.
+  #
+  # Unlisted videos only work through the Vertex provider ("Google"); Google
+  # AI Studio rejects them with 403 PERMISSION_DENIED (the Gemini API documents
+  # public videos only). The default llm.provider order already puts Vertex
+  # first.
+  video_watcher:
+    model: ""                      # empty = the sender's chat model (user_overrides apply)
+    timeout: "5m"
+
 # Embedding Configuration
 # v0.7.0: migrated to gemini-embedding-2 at 1536 dim (graduated from the
 # -preview alias; verified byte-identical vector space — cosine 1.0 on
@@ -379,6 +398,7 @@ tools:
   - name: "generate_video"
     model: "google/veo-3.1-lite"
   - name: "read_url"
+  - name: "watch_video"
 
 # Web-page fetcher backing the read_url tool. backend selects the
 # implementation — there is no automatic fallback between backends:

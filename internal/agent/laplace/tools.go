@@ -70,6 +70,8 @@ func BuildTools(cfg *config.Config, translator *i18n.Translator) []llm.Tool {
 				},
 				"required": []string{"url"},
 			}
+		case "watch_video":
+			parameters = buildWatchVideoSchema(lang, translator, toolCfg.ParameterDescription)
 		default:
 			paramDesc := toolCfg.ParameterDescription
 			if paramDesc == "" {
@@ -302,5 +304,39 @@ func buildSendArtifactsTool(lang string, translator *i18n.Translator) llm.Tool {
 				"additionalProperties": false,
 			},
 		},
+	}
+}
+
+// buildWatchVideoSchema is the watch_video argument schema: the video URL,
+// an optional question to answer, and rewatch to bypass saved notes.
+func buildWatchVideoSchema(lang string, translator *i18n.Translator, urlDesc string) map[string]interface{} {
+	get := func(key, fallback string) string {
+		if translator != nil {
+			if v := translator.Get(lang, key); v != "" && v != key {
+				return v
+			}
+		}
+		return fallback
+	}
+	if urlDesc == "" {
+		urlDesc = get("tools.watch_video.parameter_description", "YouTube video URL as the user sent it (watch, youtu.be, shorts).")
+	}
+	return map[string]interface{}{
+		"type": "object",
+		"properties": map[string]interface{}{
+			"url": map[string]interface{}{
+				"type":        "string",
+				"description": urlDesc,
+			},
+			"question": map[string]interface{}{
+				"type":        "string",
+				"description": get("tools.watch_video.question_description", "What the user wants to know from the video. Omit for full notes."),
+			},
+			"rewatch": map[string]interface{}{
+				"type":        "boolean",
+				"description": get("tools.watch_video.rewatch_description", "Watch again even if saved notes exist. Use only when saved notes lack what the user asks."),
+			},
+		},
+		"required": []string{"url"},
 	}
 }

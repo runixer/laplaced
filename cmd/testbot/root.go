@@ -388,6 +388,13 @@ func setupTestBot(cfg *config.Config, logger *slog.Logger, dbPath string, dbChan
 		tb.bot.SetArtifactRepo(tb.store)
 	}
 
+	// watch_video saves its notes as artifacts: it needs the blob store even
+	// when neither media generator is enabled.
+	if tb.cfg.Artifacts.Enabled && tb.cfg.ToolConfigured("watch_video") {
+		tb.bot.SetFileStorage(services.FileStorage)
+		tb.bot.SetArtifactRepo(tb.store)
+	}
+
 	// Wire the read_url page fetcher constructed above (nil when the tool is
 	// not configured or its backend failed to initialize).
 	if fetcher != nil {

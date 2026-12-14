@@ -434,6 +434,12 @@ func run() int {
 		logger.Info("Video generation enabled", "model", cfg.Agents.VideoGenerator.Model)
 	}
 
+	// watch_video saves its notes as artifacts: it needs the blob store even
+	// when neither media generator is enabled.
+	if cfg.Artifacts.Enabled && cfg.ToolConfigured("watch_video") {
+		b.SetFileStorage(fileStorage)
+	}
+
 	// Wire the read_url page fetcher constructed above (nil when the tool is
 	// not configured or its backend failed to initialize — in that case the
 	// tool was already dropped from cfg.Tools).
