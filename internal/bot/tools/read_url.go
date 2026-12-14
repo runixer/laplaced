@@ -39,6 +39,17 @@ func (e *ToolExecutor) performReadURL(ctx context.Context, cc CallContext, args 
 		return nil, fmt.Errorf("read_url: url argument is required")
 	}
 
+	// A YouTube page carries no video content for a fetcher (Firecrawl gets
+	// the title and an error page). Point the model at watch_video instead
+	// of spending a fetch credit on it.
+	if e.cfg.ToolConfigured("watch_video") && isYouTubeURL(rawURL) {
+		trace.SpanFromContext(ctx).SetAttributes(attribute.String("fetch.error_kind", "youtube_redirect"))
+		return &Result{
+			Content:   fmt.Sprintf("READ SKIPPED: %s is a YouTube video — a page fetch only returns its title. Call watch_video with this URL to actually watch it.", rawURL),
+			Citations: []llm.Citation{{URL: rawURL}},
+		}, nil
+	}
+
 	backend := e.cfg.Fetcher.Backend
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(attribute.String("fetch.backend", backend))

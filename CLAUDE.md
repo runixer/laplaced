@@ -110,6 +110,7 @@ type Agent interface {
 - **Reactor** (`agent/reactor/`): Decides whether to add an emoji reaction to a user message and picks one from the transport's allowed set; runs in parallel with the main response
 - **ImageGenerator** (`agent/imagegen/`): Backs the `generate_image` tool — text-to-image, editing attached/remembered photos, with typed failure classification
 - **VideoGenerator** (`agent/videogen/`): Backs the `generate_video` tool — async submit/poll/download of short clips, delivered as native Telegram videos
+- **watch_video tool** (`bot/tools/watch_video.go`, not an agent package): Watches a YouTube link with the sender's chat model and saves the notes as a text artifact for follow-ups
 
 **Agent Wiring (in `cmd/bot/main.go`):**
 ```go
@@ -700,6 +701,6 @@ Further architecture docs in `docs/architecture/` (not auto-loaded — read on d
 `transports.md` (Telegram/Mattermost abstraction, ScopeID, SSO), `database-backends.md`
 (SQLite/Postgres dialect layer), `observability.md` (OpenTelemetry + Prometheus),
 `streaming.md` (progressive replies), `image-generation.md` (`generate_image`),
-`video-generation.md` (`generate_video`), `telegram-local-bot-api.md` (self-hosted Bot API, big files),
+`video-generation.md` (`generate_video`), `video-watching.md` (`watch_video`, YouTube), `telegram-local-bot-api.md` (self-hosted Bot API, big files),
 `reactor.md` (emoji reactions), `topics.md`, `people-graph.md`, `embedding-storage.md`,
 `graceful-shutdown.md`, `telegram-html-rendering.md`, `vault-secrets.md`.

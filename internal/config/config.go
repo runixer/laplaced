@@ -521,6 +521,29 @@ func (c *VideoGeneratorConfig) GetMaxConcurrent() int {
 	return c.MaxConcurrent
 }
 
+// VideoWatcherConfig configures the watch_video tool, which hands a YouTube
+// link to a Gemini model and gets back notes on the video.
+type VideoWatcherConfig struct {
+	// Model overrides the model that watches the video. Empty means the
+	// sender's chat model (agents.chat.model with user_overrides applied).
+	Model string `yaml:"model" env:"LAPLACED_VIDEO_WATCHER_MODEL"`
+	// Timeout bounds one watch call. An hour of video takes ~45-95s.
+	Timeout string `yaml:"timeout" env:"LAPLACED_VIDEO_WATCHER_TIMEOUT"`
+}
+
+// GetTimeout returns the per-call timeout, defaulting to 5 minutes.
+func (c *VideoWatcherConfig) GetTimeout() time.Duration {
+	return parseDurationOr(c.Timeout, 5*time.Minute)
+}
+
+// ModelFor returns the configured watcher model, or chatModel when unset.
+func (c *VideoWatcherConfig) ModelFor(chatModel string) string {
+	if c.Model != "" {
+		return c.Model
+	}
+	return chatModel
+}
+
 func parseDurationOr(raw string, fallback time.Duration) time.Duration {
 	if raw == "" {
 		return fallback
@@ -562,6 +585,7 @@ type AgentsConfig struct {
 	Extractor      ExtractorAgentConfig `yaml:"extractor"`                          // Extracts content from artifacts
 	ImageGenerator ImageGeneratorConfig `yaml:"image_generator"`                    // Generates/edits images (v0.8.0)
 	VideoGenerator VideoGeneratorConfig `yaml:"video_generator"`                    // Generates short videos (generate_video tool)
+	VideoWatcher   VideoWatcherConfig   `yaml:"video_watcher"`                      // Watches YouTube videos (watch_video tool)
 }
 
 // GetModel returns the agent's model, falling back to default if not set.

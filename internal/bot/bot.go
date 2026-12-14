@@ -101,6 +101,8 @@ func NewBot(logger *slog.Logger, api telegram.BotAPI, cfg *config.Config, userRe
 	toolExecutor.SetPeopleRepository(peopleRepo)
 	toolExecutor.SetRAGService(ragService)
 	toolExecutor.SetUserRepository(userRepo)
+	toolExecutor.SetMessageRepository(msgRepo)
+	toolExecutor.SetTranslator(translator)
 
 	b := &Bot{
 		api:             api,
@@ -1273,6 +1275,7 @@ func (h *botToolHandler) ExecuteToolCall(ctx context.Context, tcc laplace.ToolCa
 		ArtifactDeliveryEnabled:   tcc.ArtifactDeliveryEnabled,
 		TrustedArtifactIDs:        tcc.TrustedArtifactIDs,
 		GeneratedInputArtifactIDs: tcc.GeneratedInputArtifactIDs,
+		ChatModel:                 tcc.ChatModel,
 	}
 	result, err := h.bot.toolExecutor.ExecuteToolCall(ctx, cc, toolName, arguments)
 	if err != nil {

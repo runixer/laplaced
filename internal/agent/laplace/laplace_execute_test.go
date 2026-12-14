@@ -1170,3 +1170,45 @@ func setupExecuteTest(t *testing.T) (*config.Config, *i18n.Translator, *Laplace,
 
 	return cfg, translator, agent, mockStore, mockORClient, handler
 }
+
+func TestExecute_ToolCallContextCarriesResolvedChatModel(t *testing.T) {
+	tests := []struct {
+		name      string
+		chat      config.ChatSettings
+		wantModel func(a *Laplace) string
+	}{
+		{"per-sender override", config.ChatSettings{Model: "google/override-model", Overridden: true},
+			func(*Laplace) string { return "google/override-model" }},
+		{"global chat model when unset", config.ChatSettings{},
+			func(a *Laplace) string { return a.cfg.Agents.GetChatModel() }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, agent, mockStore, mockORClient, handler := setupExecuteTest(t)
+			userID := storage.ScopeID("123")
+			mockStore.On("GetUnprocessedMessages", userID).Return([]storage.Message{}, nil)
+			mockStore.On("GetFacts", userID).Return([]storage.Fact{}, nil)
+			mockORClient.On("CreateChatCompletion", mock.Anything, mock.Anything).Return(
+				makeToolCallResponse("watch_video", `{"url":"https://youtu.be/AbCdEfGhIjK"}`, WithTokens(10, 2, 12)), nil,
+			).Once()
+			want := tt.wantModel(agent)
+			require.NotEmpty(t, want)
+			handler.On("ExecuteToolCall", mock.Anything, mock.MatchedBy(func(tcc ToolCallContext) bool {
+				return tcc.ChatModel == want
+			}), "watch_video", mock.Anything).Return(&ToolResult{Content: "notes"}, nil).Once()
+			mockORClient.On("CreateChatCompletion", mock.Anything, mock.Anything).Return(
+				makeChatResponse("done", WithTokens(5, 1, 6)), nil,
+			).Once()
+
+			_, err := agent.Execute(context.Background(), &Request{
+				UserID:              userID,
+				RawQuery:            "watch",
+				HistoryContent:      "watch",
+				CurrentMessageParts: []interface{}{llm.TextPart{Type: "text", Text: "watch"}},
+				Chat:                tt.chat,
+			}, handler)
+			require.NoError(t, err)
+			handler.AssertExpectations(t)
+		})
+	}
+}

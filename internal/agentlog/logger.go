@@ -45,6 +45,9 @@ const (
 	// AgentFetcher logs read_url page fetches. Not an LLM call — token and
 	// cost fields stay empty; Model holds the fetch backend name.
 	AgentFetcher AgentType = "fetcher"
+	// AgentVideoWatcher logs watch_video calls: one entry per model call
+	// (tokens, cost) and per notes cache hit (no tokens).
+	AgentVideoWatcher AgentType = "video_watcher"
 )
 
 // Entry represents a log entry for an agent call.

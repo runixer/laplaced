@@ -198,6 +198,7 @@ func (l *Laplace) Execute(ctx context.Context, req *Request, toolHandler ToolHan
 		CurrentMessageImages:    currentMessageImages,
 		TrustedArtifactIDs:      trustedArtifactIDs(req, contextData),
 		ArtifactDeliveryEnabled: req.RichOutput,
+		ChatModel:               chat.Model,
 	}
 	requestTools := l.toolsForRequest(req.RichOutput)
 

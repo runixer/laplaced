@@ -1103,3 +1103,62 @@ func TestArtifactUserIsolation(t *testing.T) {
 		assert.Equal(t, "pending", a2.State)
 	})
 }
+
+// TestGetArtifacts_OriginalNamePrefix covers the case-sensitive prefix filter
+// the watch_video tool uses to find saved notes for one YouTube video.
+func TestGetArtifacts_OriginalNamePrefix(t *testing.T) {
+	store, cleanup := setupTestDB(t)
+	defer cleanup()
+	require.NoError(t, store.Init())
+
+	user1ID := ScopeID("100")
+	user2ID := ScopeID("200")
+
+	add := func(userID ScopeID, name, hash string) int64 {
+		t.Helper()
+		id, err := store.AddArtifact(Artifact{
+			UserID:       userID,
+			FileType:     "document",
+			FilePath:     "/notes/" + hash + ".md",
+			FileSize:     10,
+			MimeType:     "text/markdown",
+			OriginalName: name,
+			ContentHash:  hash,
+			State:        "pending",
+		})
+		require.NoError(t, err)
+		return id
+	}
+
+	full := add(user1ID, "youtube_AbCdEfGhIjK.md", "h1")
+	rewatch := add(user1ID, "youtube_AbCdEfGhIjK_20261214T120000Z.md", "h2")
+	add(user1ID, "youtube_abcdefghijk.md", "h3") // same id, different case
+	add(user1ID, "youtubeXAbCdEfGhIjK.md", "h4") // '_' must not act as a wildcard
+	add(user1ID, "notes.md", "h5")               // unrelated
+	other := add(user2ID, "youtube_AbCdEfGhIjK.md", "h6")
+
+	tests := []struct {
+		name    string
+		userID  ScopeID
+		prefix  string
+		wantIDs []int64
+	}{
+		{"matches full notes and rewatches, newest first", user1ID, "youtube_AbCdEfGhIjK", []int64{rewatch, full}},
+		{"case sensitive", user1ID, "youtube_ABCDEFGHIJK", nil},
+		{"other user's notes are invisible", user2ID, "youtube_AbCdEfGhIjK", []int64{other}},
+		{"no match", user1ID, "youtube_zzzzzzzzzzz", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, total, err := store.GetArtifacts(ArtifactFilter{UserID: tt.userID, OriginalNamePrefix: tt.prefix}, 50, 0)
+			require.NoError(t, err)
+			var ids []int64
+			for _, a := range got {
+				assert.Equal(t, tt.userID, a.UserID)
+				ids = append(ids, a.ID)
+			}
+			assert.Equal(t, tt.wantIDs, ids)
+			assert.Equal(t, int64(len(tt.wantIDs)), total)
+		})
+	}
+}

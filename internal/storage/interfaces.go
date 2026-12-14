@@ -330,6 +330,10 @@ type ArtifactFilter struct {
 	UserID   ScopeID
 	State    string // "pending", "processing", "ready", "failed", or "" for all
 	FileType string // "image", "voice", "pdf", "video_note", "document", or "" for all
+	// OriginalNamePrefix keeps artifacts whose original_name starts with this
+	// exact, case-sensitive prefix ("" for all). Case matters: YouTube video
+	// ids differ only by case, and SQLite's LIKE would fold it.
+	OriginalNamePrefix string
 }
 
 // ArtifactRepository handles artifact file metadata operations.

@@ -106,6 +106,7 @@ type LaplaceParams struct {
 	RichMarkdown bool   // Telegram Rich renderer needs explicit GFM block boundaries
 	IsChannel    bool   // multi-participant channel scope → emit channel-context framing (Phase 6)
 	ReadURL      bool   // read_url tool exposed in cfg.Tools → emit the READ protocol section
+	WatchVideo   bool   // watch_video tool exposed in cfg.Tools → emit the WATCH protocol section
 }
 
 // ExtractorParams for extractor.system_prompt template.

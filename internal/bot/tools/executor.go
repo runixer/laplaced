@@ -16,6 +16,7 @@ import (
 	"github.com/runixer/laplaced/internal/config"
 	"github.com/runixer/laplaced/internal/fetch"
 	"github.com/runixer/laplaced/internal/files"
+	"github.com/runixer/laplaced/internal/i18n"
 	"github.com/runixer/laplaced/internal/llm"
 	"github.com/runixer/laplaced/internal/obs"
 	"github.com/runixer/laplaced/internal/rag"
@@ -46,6 +47,9 @@ type CallContext struct {
 	// tool-loop iterations. generate_image may consume them for same-turn edits;
 	// send_artifacts must not use them to override the declared delivery mode.
 	GeneratedInputArtifactIDs []int64
+	// ChatModel is the sender's resolved chat model (user overrides applied).
+	// watch_video watches with it unless agents.video_watcher.model is set.
+	ChatModel string
 }
 
 // Result is the richer return type of tool execution. Content is what gets
@@ -91,6 +95,14 @@ type ToolExecutor struct {
 	// userRepo backs the privacy_mode tool (wired via SetUserRepository;
 	// nil → the tool returns a configuration error).
 	userRepo storage.UserRepository
+
+	// msgRepo lets watch_video link saved notes to the current user message,
+	// so session-aware retrieval offers them on follow-up turns. Optional:
+	// without it the notes stay reachable through vector search only.
+	msgRepo storage.MessageRepository
+
+	// translator renders the watch_video prompt in the bot's language.
+	translator *i18n.Translator
 }
 
 // ImageGenerator is the narrow interface performImageGeneration needs from
@@ -149,6 +161,17 @@ func (e *ToolExecutor) SetPeopleRepository(repo storage.PeopleRepository) {
 // privacy_mode tool; without it the tool returns a configuration error.
 func (e *ToolExecutor) SetUserRepository(repo storage.UserRepository) {
 	e.userRepo = repo
+}
+
+// SetMessageRepository wires the message repository used to link
+// watch_video notes to the current user message.
+func (e *ToolExecutor) SetMessageRepository(repo storage.MessageRepository) {
+	e.msgRepo = repo
+}
+
+// SetTranslator wires the translator used for localized tool prompts.
+func (e *ToolExecutor) SetTranslator(t *i18n.Translator) {
+	e.translator = t
 }
 
 // SetRAGService sets the optional RAG service for search tools.
@@ -275,6 +298,10 @@ func (e *ToolExecutor) ExecuteToolCall(ctx context.Context, cc CallContext, tool
 	case "read_url":
 		e.logger.Info("Executing read_url tool", "tool", matchedTool.Name, "url", args["url"])
 		return e.performReadURL(ctx, cc, args)
+
+	case "watch_video":
+		e.logger.Info("Executing watch_video tool", "tool", matchedTool.Name, "url", args["url"], "rewatch", args["rewatch"])
+		return e.performWatchVideo(ctx, cc, args)
 
 	default:
 		// Model tool (custom LLM)

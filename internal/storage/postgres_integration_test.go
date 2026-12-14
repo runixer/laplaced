@@ -518,3 +518,35 @@ func TestPostgresMaintenanceCleanup(t *testing.T) {
 		t.Fatalf("CountAgentLogs = %d, err=%v, want 4", n, err)
 	}
 }
+
+// TestPostgresArtifactOriginalNamePrefix checks the substr()-based prefix
+// filter behaves on Postgres as on SQLite: case-sensitive, no wildcards,
+// scoped to one user.
+func TestPostgresArtifactOriginalNamePrefix(t *testing.T) {
+	store := openTestPG(t)
+	u1, u2 := PassthroughScopeID("mattermost", "user-one"), PassthroughScopeID("mattermost", "user-two")
+	add := func(userID ScopeID, name, hash string) int64 {
+		t.Helper()
+		id, err := store.AddArtifact(Artifact{
+			UserID: userID, FileType: "document", FilePath: "/n/" + hash, FileSize: 1,
+			MimeType: "text/markdown", OriginalName: name, ContentHash: hash, State: "pending",
+		})
+		if err != nil {
+			t.Fatalf("add artifact: %v", err)
+		}
+		return id
+	}
+	full := add(u1, "youtube_AbCdEfGhIjK.md", "p1")
+	rewatch := add(u1, "youtube_AbCdEfGhIjK_20261214T120000Z.md", "p2")
+	add(u1, "youtube_abcdefghijk.md", "p3")
+	add(u1, "youtubeXAbCdEfGhIjK.md", "p4")
+	add(u2, "youtube_AbCdEfGhIjK.md", "p5")
+
+	got, total, err := store.GetArtifacts(ArtifactFilter{UserID: u1, OriginalNamePrefix: "youtube_AbCdEfGhIjK"}, 50, 0)
+	if err != nil {
+		t.Fatalf("GetArtifacts: %v", err)
+	}
+	if total != 2 || len(got) != 2 || got[0].ID != rewatch || got[1].ID != full {
+		t.Fatalf("want [%d %d] total 2, got %d rows total %d: %+v", rewatch, full, len(got), total, got)
+	}
+}
