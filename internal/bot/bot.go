@@ -173,12 +173,12 @@ func (b *Bot) SetAgentLogger(logger *agentlog.Logger) {
 	b.toolExecutor.SetAgentLogger(logger)
 }
 
-// SetLaplaceAgent sets the Laplace chat agent
 // SetProjectService wires project cards into the manage_project tool.
 func (b *Bot) SetProjectService(svc *projects.Service) {
 	b.toolExecutor.SetProjectService(svc)
 }
 
+// SetLaplaceAgent sets the Laplace chat agent
 func (b *Bot) SetLaplaceAgent(agent *laplace.Laplace) {
 	b.laplaceAgent = agent
 }

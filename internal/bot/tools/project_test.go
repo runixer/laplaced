@@ -89,3 +89,24 @@ func TestManageProject_BadArgumentsAndNotConfigured(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestManageProject_PrivacyLookupFailureBlocksWrites(t *testing.T) {
+	store, err := storage.NewSQLiteStore(testutil.TestLogger(), ":memory:")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	require.NoError(t, store.Init())
+	users := new(testutil.MockStorage)
+	users.On("GetPrivacyMode", testutil.TestUserID).Return(false, assert.AnError)
+
+	cfg := testutil.TestConfig()
+	cfg.Tools = append(cfg.Tools, config.ToolConfig{Name: "manage_project", Model: "memory"})
+	e := NewToolExecutor(new(testutil.MockLLMClient), store, store, cfg, testutil.TestLogger())
+	e.SetUserRepository(users)
+	e.SetProjectService(projects.NewService(store, config.ProjectsConfig{}, testutil.TestLogger()))
+
+	res, err := e.ExecuteToolCall(context.Background(), CallContext{UserID: testutil.TestUserID}, "manage_project", `{"action":"create","title":"Shed"}`)
+	require.NoError(t, err)
+	assert.Contains(t, res.Content, "Not saved")
+	list, _ := store.ListProjects(context.Background(), testutil.TestUserID)
+	assert.Empty(t, list)
+}

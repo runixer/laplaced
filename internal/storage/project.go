@@ -144,6 +144,9 @@ type ProjectChange struct {
 	Deletes         []ProjectEntryKey
 	Events          []ProjectEvent
 	At              time.Time
+	// KeepUsage leaves last_used_at and updated_at untouched: for system
+	// housekeeping (auto-pause) that must not look like the user's activity.
+	KeepUsage bool
 }
 
 var (
@@ -354,9 +357,12 @@ func (s *Store) ApplyProjectChange(ctx context.Context, ch ProjectChange) (int64
 	}
 
 	args := []any{}
-	set := []string{"version = version + 1", "updated_at = ?", "last_used_at = ?", "closed_at = " + closedExpr}
-	args = append(args, s.dialect.BindTime(now), s.dialect.BindTime(now))
+	set := []string{"version = version + 1", "closed_at = " + closedExpr}
 	args = append(args, closedArgs...)
+	if !ch.KeepUsage {
+		set = append(set, "updated_at = ?", "last_used_at = ?")
+		args = append(args, s.dialect.BindTime(now), s.dialect.BindTime(now))
+	}
 	if ch.Title != nil {
 		set = append(set, "title = ?")
 		args = append(args, *ch.Title)

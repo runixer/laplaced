@@ -127,7 +127,7 @@ func (s *Service) autoPause(ctx context.Context, userID storage.ScopeID, list []
 		days := int(now.Sub(lastUse(p)).Hours() / 24)
 		reason := fmt.Sprintf("auto-paused: untouched for %d days", days)
 		v, err := s.repo.ApplyProjectChange(ctx, storage.ProjectChange{
-			ProjectID: p.ID, UserID: userID, ExpectedVersion: p.Version, Status: &paused, At: now,
+			ProjectID: p.ID, UserID: userID, ExpectedVersion: p.Version, Status: &paused, At: now, KeepUsage: true,
 			Events: []storage.ProjectEvent{{Actor: ActorSystem, Op: storage.ProjectOpStatus,
 				OldValue: ptr(string(p.Status)), NewValue: ptr(string(paused)), Reason: reason}},
 		})

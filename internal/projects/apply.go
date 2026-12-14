@@ -208,6 +208,17 @@ func (s *Service) update(ctx context.Context, userID storage.ScopeID, actor stri
 			return nil, reject("title must be 1..%d characters", maxTitleRunes)
 		}
 		if title != p.Title {
+			if normKey(title) != normKey(p.Title) {
+				open, err := s.repo.ListProjects(ctx, userID, storage.ProjectActive, storage.ProjectPaused)
+				if err != nil {
+					return nil, err
+				}
+				for _, other := range open {
+					if other.ID != p.ID && normKey(other.Title) == normKey(title) {
+						return nil, reject("Project:%d is already called %q; pick a distinct title", other.ID, other.Title)
+					}
+				}
+			}
 			ch.Title = &title
 			changes = append(changes, fmt.Sprintf("title: %q → %q", p.Title, title))
 			events = append(events, storage.ProjectEvent{Actor: actor, Op: storage.ProjectOpHeader, Label: "title",
@@ -256,7 +267,13 @@ func (s *Service) update(ctx context.Context, userID storage.ScopeID, actor stri
 		}
 	}
 
-	// Removals first, so a remove + set of the same key in one call works.
+	// Removals. Removing a key and setting it again in the same call would
+	// skip the provenance checks (and lose prev_value), so it is refused:
+	// changing a value is a plain set.
+	setKeys := map[string]bool{}
+	for _, in := range op.Set {
+		setKeys[normKey(in.Section)+"\x00"+normKey(in.Label)] = true
+	}
 	entries := append([]storage.ProjectEntry(nil), card.Entries...)
 	for _, k := range op.Remove {
 		idx := findEntry(entries, k.Section, k.Label)
@@ -264,6 +281,13 @@ func (s *Service) update(ctx context.Context, userID storage.ScopeID, actor stri
 			return nil, reject("cannot remove %q / %q: no such entry on Project:%d", k.Section, k.Label, p.ID)
 		}
 		e := entries[idx]
+		if setKeys[normKey(e.Section)+"\x00"+normKey(e.Label)] {
+			return nil, reject("%q / %q is both removed and set; to change a value just set it", e.Section, e.Label)
+		}
+		if guardedSource(e.Source) && strings.TrimSpace(reason) == "" {
+			return nil, reject("%q / %q is %s (%q). Removing it needs a reason: is it really obsolete?",
+				e.Section, e.Label, sourceWord(e.Source), e.Value)
+		}
 		ch.Deletes = append(ch.Deletes, storage.ProjectEntryKey{Section: e.Section, Label: e.Label})
 		changes = append(changes, fmt.Sprintf("removed %s / %s (was %s)", e.Section, e.Label, e.Value))
 		events = append(events, storage.ProjectEvent{Actor: actor, Op: storage.ProjectOpRemove, Section: e.Section, Label: e.Label,
@@ -342,11 +366,12 @@ func (s *Service) planEntries(current []storage.ProjectEntry, set []EntryInput, 
 		old := current[idx]
 		e.Section, e.Label = old.Section, old.Label // keep stored spelling: it is the unique key
 		valueChanged := old.Value != e.Value
-		if valueChanged && old.Source == storage.SourceUser && e.Source == storage.SourceExternal {
+		sourceChanged := old.Source != e.Source
+		if (valueChanged || sourceChanged) && old.Source == storage.SourceUser && e.Source == storage.SourceExternal {
 			return nil, nil, nil, reject("%q / %q holds the user's own value %q; a value from %s must not replace it. Store it under its own label (for example %q).",
 				old.Section, old.Label, old.Value, refOr(e.SourceRef, "a source"), old.Label+" ("+refOr(e.SourceRef, "source")+")")
 		}
-		if valueChanged && (old.Source == storage.SourceUser || old.Source == storage.SourceAgreed) && strings.TrimSpace(reason) == "" {
+		if (valueChanged || sourceChanged) && guardedSource(old.Source) && strings.TrimSpace(reason) == "" {
 			return nil, nil, nil, reject("%q / %q is %s (%q). Changing it needs a reason: did the user re-measure or re-decide? Pass reason, or ask the user if unsure.",
 				old.Section, old.Label, sourceWord(old.Source), old.Value)
 		}
@@ -374,10 +399,10 @@ func validateEntry(in EntryInput) (storage.ProjectEntry, error) {
 	e := storage.ProjectEntry{
 		Section:   clean(in.Section),
 		Label:     clean(in.Label),
-		Value:     strings.TrimSpace(in.Value),
+		Value:     clean(in.Value),
 		Source:    storage.ProjectSource(strings.ToLower(strings.TrimSpace(in.Source))),
 		SourceRef: clean(in.SourceRef),
-		Note:      strings.TrimSpace(in.Note),
+		Note:      clean(in.Note),
 	}
 	switch {
 	case e.Section == "" || e.Label == "" || e.Value == "":
@@ -407,7 +432,7 @@ func headerText(op Operation) (summary, next *string, err error) {
 		summary = &v
 	}
 	if op.NextStep != nil {
-		v := strings.TrimSpace(*op.NextStep)
+		v := clean(*op.NextStep)
 		if tooLong(v, maxNextRunes) {
 			return nil, nil, reject("next_step is longer than %d characters", maxNextRunes)
 		}
@@ -535,4 +560,10 @@ func (op *Operation) UnmarshalJSON(data []byte) error {
 	}
 	op.ProjectID = n
 	return nil
+}
+
+// guardedSource reports whether an entry's provenance protects it: values the
+// user gave or that were agreed change only with a reason.
+func guardedSource(src storage.ProjectSource) bool {
+	return src == storage.SourceUser || src == storage.SourceAgreed
 }

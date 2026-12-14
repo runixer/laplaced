@@ -44,7 +44,13 @@ func (e *ToolExecutor) performManageProject(ctx context.Context, cc CallContext,
 		// Do-not-store mode keeps this part of the conversation out of
 		// long-term memory; a card write would smuggle it back in.
 		if e.userRepo != nil {
-			if enabled, err := e.userRepo.GetPrivacyMode(cc.UserID); err == nil && enabled {
+			enabled, err := e.userRepo.GetPrivacyMode(cc.UserID)
+			if err != nil {
+				// Fail closed: an unknown privacy state must not let a write through.
+				e.logger.Warn("manage_project: privacy mode lookup failed", "user_id", cc.UserID, "error", err)
+				return &Result{Content: "Not saved: could not check the user's privacy setting. Tell the user the card was not updated this time."}, nil
+			}
+			if enabled {
 				span.SetAttributes(attribute.Bool("project.privacy_blocked", true))
 				return &Result{Content: "Not saved: privacy mode is on, so nothing from this part of the conversation goes into long-term memory, project cards included. Tell the user the card was not updated."}, nil
 			}
