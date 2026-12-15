@@ -351,12 +351,11 @@ go run ./cmd/testbot check-messages
 # Note: This can take 10-30 seconds - calls LLM to create topic and extract facts
 go run ./cmd/testbot process-session
 
-# Check artifacts (v0.6.0)
-go run ./cmd/testbot check-artifacts
+# Send a text document through the full pipeline (also: --voice <file>)
+go run ./cmd/testbot --db "" send --document notes.txt "what is in this file?"
 
-# Process pending artifacts (v0.6.0)
-# Note: Calls Extractor agent to analyze files
-go run ./cmd/testbot process-artifacts
+# Run the Extractor agent on one artifact
+go run ./cmd/testbot extract <artifact_id>
 
 # Clear data
 go run ./cmd/testbot clear-facts

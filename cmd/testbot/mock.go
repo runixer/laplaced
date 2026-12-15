@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -30,6 +31,8 @@ func nextMockMessageID() int {
 type mockFileDownloader struct {
 	// voiceFilePath is set by --voice flag to override voice downloads
 	voiceFilePath string
+	// documentFilePath is set by --document flag to override document downloads
+	documentFilePath string
 }
 
 // DownloadFile simulates downloading a file from Telegram.
@@ -43,8 +46,15 @@ func (m *mockFileDownloader) DownloadFile(ctx context.Context, fileID string) ([
 		return os.ReadFile(m.voiceFilePath)
 	}
 
+	if strings.HasPrefix(fileID, "doc_") {
+		if m.documentFilePath == "" {
+			return nil, fmt.Errorf("document file requested but --document not provided")
+		}
+		return os.ReadFile(m.documentFilePath)
+	}
+
 	// For other file types, return empty data (not implemented yet)
-	return []byte{}, fmt.Errorf("mock file downloader: only voice files supported, got file_id: %s", fileID)
+	return []byte{}, fmt.Errorf("mock file downloader: only voice and document files supported, got file_id: %s", fileID)
 }
 
 func (m *mockFileDownloader) DownloadFileWithLimit(ctx context.Context, fileID string, maxBytes int64) ([]byte, error) {

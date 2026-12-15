@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"mime"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -20,17 +22,19 @@ import (
 )
 
 var sendCmd = &cobra.Command{
-	Use:   "send [--voice <file>] [message]",
+	Use:   "send [--voice <file> | --document <file>] [message]",
 	Short: "Send a test message to the bot",
 	Long: `Send a test message through the bot pipeline without Telegram integration.
 This is useful for testing prompts, RAG retrieval, and fact extraction.
 
 With --voice flag, sends a voice/audio file for transcription testing.
+With --document flag, sends a text document (as if attached in Telegram).
 
 Examples:
   testbot send "What is 2+2?"
   testbot send "My name is Alice" --check-response "Alice"
-  testbot send --voice data/sample/short_voice_message.ogg`,
+  testbot send --voice data/sample/short_voice_message.ogg
+  testbot send --document notes.txt "what is in this file?"`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		tb := getTestBot(cmd)
 		if tb == nil {
@@ -43,6 +47,10 @@ Examples:
 		processSession := mustGetBool(cmd, "process-session")
 		outputFormat := mustGetString(cmd, "output")
 		voicePath := mustGetString(cmd, "voice")
+		documentPath := mustGetString(cmd, "document")
+		if voicePath != "" && documentPath != "" {
+			return fmt.Errorf("--voice and --document are mutually exclusive")
+		}
 
 		opts := getOptions(cmd)
 		userID := opts.userID
@@ -55,14 +63,14 @@ Examples:
 		var resultText string
 		var resultErr error
 
-		if voicePath != "" {
-			// Send voice message
+		if voicePath != "" || documentPath != "" {
+			// Send a message with a file through the full pipeline
 			maxWait := mustGetDuration(cmd, "max-wait")
-			resultText, resultErr = sendVoiceMessage(ctx, tb, userID, voicePath, args, maxWait)
+			resultText, resultErr = sendFileMessage(ctx, tb, userID, voicePath, documentPath, args, maxWait)
 		} else {
 			// Send text message
 			if len(args) == 0 {
-				return fmt.Errorf("message text required when --voice not provided")
+				return fmt.Errorf("message text required when no --voice or --document is given")
 			}
 			message := strings.Join(args, " ")
 			result, err := tb.bot.SendTestMessage(ctx, scope, message, true)
@@ -108,8 +116,8 @@ Examples:
 
 		// Output results
 		if outputFormat == "json" {
-			// For voice messages, create a minimal result
-			if voicePath != "" {
+			// For file messages, create a minimal result
+			if voicePath != "" || documentPath != "" {
 				result := &rag.TestMessageResult{
 					Response:    resultText,
 					TimingTotal: time.Since(time.Now()),
@@ -134,13 +142,17 @@ Examples:
 	},
 }
 
-// sendVoiceMessage sends a voice message through the bot pipeline and waits up
-// to maxWait for the assistant reply to land in history.
-func sendVoiceMessage(ctx context.Context, tb *testBot, tgID int64, voicePath string, textArgs []string, maxWait time.Duration) (string, error) {
-	// Read voice file to get size
-	fileInfo, err := os.Stat(voicePath)
+// sendFileMessage sends a voice message (voicePath) or a document
+// (documentPath) through the bot pipeline and waits up to maxWait for the
+// assistant reply to land in history.
+func sendFileMessage(ctx context.Context, tb *testBot, tgID int64, voicePath, documentPath string, textArgs []string, maxWait time.Duration) (string, error) {
+	filePath := voicePath
+	if documentPath != "" {
+		filePath = documentPath
+	}
+	fileInfo, err := os.Stat(filePath)
 	if err != nil {
-		return "", fmt.Errorf("failed to stat voice file: %w", err)
+		return "", fmt.Errorf("failed to stat file: %w", err)
 	}
 
 	// Build message text (optional caption from args)
@@ -150,7 +162,7 @@ func sendVoiceMessage(ctx context.Context, tb *testBot, tgID int64, voicePath st
 	}
 
 	// Create mock downloader for this test
-	downloader := &mockFileDownloader{voiceFilePath: voicePath}
+	downloader := &mockFileDownloader{voiceFilePath: voicePath, documentFilePath: documentPath}
 
 	// Create fileProcessor with mock downloader
 	translator, err := i18n.NewTranslator(tb.cfg.Bot.Language)
@@ -164,8 +176,8 @@ func sendVoiceMessage(ctx context.Context, tb *testBot, tgID int64, voicePath st
 	// Set custom file processor
 	tb.bot.SetFileProcessor(fileProcessor)
 
-	// Create mock voice message
-	voiceMsg := &telegram.Message{
+	// Create mock message
+	msg := &telegram.Message{
 		MessageID: nextMockMessageID(),
 		From: &telegram.User{
 			ID:        tgID,
@@ -177,25 +189,38 @@ func sendVoiceMessage(ctx context.Context, tb *testBot, tgID int64, voicePath st
 			ID:   tgID,
 			Type: "private",
 		},
-		Date: int(time.Now().Unix()),
-		Voice: &telegram.Voice{
+		Date:    int(time.Now().Unix()),
+		Text:    messageText,
+		Caption: messageText,
+	}
+	if documentPath != "" {
+		mimeType := mime.TypeByExtension(filepath.Ext(documentPath))
+		if mimeType == "" {
+			mimeType = "text/plain"
+		}
+		msg.Document = &telegram.Document{
+			FileID:   "doc_test123", // Special ID for mock downloader
+			FileName: filepath.Base(documentPath),
+			MimeType: mimeType,
+			FileSize: fileInfo.Size(),
+		}
+	} else {
+		msg.Voice = &telegram.Voice{
 			FileID:   "voice_test123", // Special ID for mock downloader
 			Duration: 3,               // Will be updated if we can parse the file
 			MimeType: "audio/ogg",
 			FileSize: fileInfo.Size(),
-		},
-		Text:    messageText,
-		Caption: messageText,
+		}
 	}
 
 	// Create update
 	update := &telegram.Update{
 		UpdateID: 1,
-		Message:  voiceMsg,
+		Message:  msg,
 	}
 
 	// Remember the newest assistant reply before sending so an older reply in the
-	// same DB is never mistaken for the answer to this voice message.
+	// same DB is never mistaken for the answer to this message.
 	scope := storage.PassthroughScopeID("telegram", strconv.FormatInt(tgID, 10))
 	baseline, err := lastAssistantMessageID(tb, scope)
 	if err != nil {
@@ -252,7 +277,8 @@ func init() {
 	sendCmd.Flags().Bool("process-session", false, "Force process session after message")
 	sendCmd.Flags().String("output", "text", "Output format: text, json")
 	sendCmd.Flags().String("voice", "", "Path to voice/audio file to send (for testing audio transcription)")
-	sendCmd.Flags().Duration("max-wait", 2*time.Minute, "Maximum time to wait for the reply to a --voice message")
+	sendCmd.Flags().String("document", "", "Path to a text document to send as a Telegram attachment")
+	sendCmd.Flags().Duration("max-wait", 2*time.Minute, "Maximum time to wait for the reply to a --voice or --document message")
 
 	rootCmd.AddCommand(sendCmd)
 }
