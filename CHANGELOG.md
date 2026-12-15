@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Very large text files (logs, exports, data dumps) no longer make the bot fail to reply; it reads the start and end of the file and says it was cut (`artifacts.max_inline_text_chars`).
+- After using up its tool budget on a hard question, the bot now always answers instead of sometimes replying with an empty-response placeholder.
 
 ## [0.12.1] - 2026-11-05
 

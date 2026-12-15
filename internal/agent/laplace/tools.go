@@ -2,6 +2,7 @@ package laplace
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/runixer/laplaced/internal/config"
 	"github.com/runixer/laplaced/internal/i18n"
@@ -431,4 +432,23 @@ func buildManageProjectSchema(lang string, translator *i18n.Translator) map[stri
 		},
 		"required": []string{"action"},
 	}
+}
+
+// flattenToolRounds rewrites the tool rounds of the conversation as plain
+// dialogue for the synthesis turn, which offers no tools (see
+// llm.FlattenToolTranscript for why native tool history is not enough).
+func (l *Laplace) flattenToolRounds(messages []llm.Message) []llm.Message {
+	lang := l.cfg.Bot.Language
+	return llm.FlattenToolTranscript(messages,
+		func(calls []llm.ToolCall) string {
+			parts := make([]string, len(calls))
+			for i, tc := range calls {
+				parts[i] = tc.Function.Name + "(" + tc.Function.Arguments + ")"
+			}
+			return l.translator.Get(lang, "bot.tool_transcript_calls", strings.Join(parts, "; "))
+		},
+		func(tc llm.ToolCall, content string) string {
+			return l.translator.Get(lang, "bot.tool_transcript_result", tc.Function.Name) + "\n\n" + content
+		},
+	)
 }
