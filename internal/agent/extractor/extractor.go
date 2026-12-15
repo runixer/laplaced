@@ -21,6 +21,7 @@ import (
 	"github.com/runixer/laplaced/internal/llm"
 	"github.com/runixer/laplaced/internal/obs"
 	"github.com/runixer/laplaced/internal/storage"
+	"github.com/runixer/laplaced/internal/textutil"
 )
 
 // Request parameters for Extractor agent.
@@ -464,10 +465,12 @@ func (ex *Extractor) buildMultimodalMessages(ctx context.Context, req *agent.Req
 		contentParts = append(contentParts, mediaPart(mimeType, fileName))
 
 	case "document":
-		// For text documents, include content as text
+		// For text documents, include content as text — capped like the
+		// chat turn, or a large file fails extraction for good.
+		text, _ := textutil.TruncateMiddle(string(fileData), ex.cfg.Artifacts.GetMaxInlineTextChars())
 		contentParts = append(contentParts, llm.TextPart{
 			Type: "text",
-			Text: string(fileData),
+			Text: text,
 		})
 
 	default:

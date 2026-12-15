@@ -14,6 +14,7 @@ import (
 	"github.com/runixer/laplaced/internal/llm"
 	"github.com/runixer/laplaced/internal/storage"
 	"github.com/runixer/laplaced/internal/telegram"
+	"github.com/runixer/laplaced/internal/textutil"
 )
 
 // IncomingFile is a transport-neutral description of a single attachment plus a
@@ -615,7 +616,16 @@ func (p *Processor) processData(
 		if !isProbablyText(data) {
 			return nil, &UnsupportedFormatError{MimeType: f.MIME, FileName: f.FileName}
 		}
-		textContent := fmt.Sprintf("%s:\n\n%s", f.FileName, string(data))
+		// The artifact keeps the whole file; only what reaches the LLM is
+		// capped. Text tokenizes far denser than media of the same size: a
+		// 2.9 MB generated .py file was 2M tokens, twice Gemini's limit,
+		// and failed every LLM call of the turn.
+		text, omitted := textutil.TruncateMiddle(string(data), p.maxInlineTextChars)
+		if omitted > 0 {
+			p.logger.Info("text document truncated for the LLM",
+				"file_name", f.FileName, "bytes", len(data), "omitted_chars", omitted)
+		}
+		textContent := fmt.Sprintf("%s:\n\n%s", f.FileName, text)
 		artifactID := p.saveArtifact(ctx, userID, "document", f.FileName, f.MIME, data, groupText, f)
 		return &ProcessedFile{
 			LLMParts: []interface{}{llm.TextPart{Type: "text", Text: textContent}},

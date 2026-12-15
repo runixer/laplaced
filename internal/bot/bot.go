@@ -95,6 +95,7 @@ func NewBot(logger *slog.Logger, api telegram.BotAPI, cfg *config.Config, userRe
 
 	fileProcessor := files.NewProcessor(downloader, translator, cfg.Bot.Language, botLogger)
 	fileProcessor.SetMaxFileSize(cfg.Telegram.GetMaxDownloadBytes())
+	fileProcessor.SetMaxInlineTextChars(cfg.Artifacts.GetMaxInlineTextChars())
 	fileProcessor.SetMinVoiceDurationSec(cfg.Artifacts.MinVoiceDurationSeconds)
 	fileProcessor.SetImageInputFormat(cfg.LLM.ImageInputFormat)
 

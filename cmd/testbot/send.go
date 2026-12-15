@@ -172,6 +172,7 @@ func sendFileMessage(ctx context.Context, tb *testBot, tgID int64, voicePath, do
 	fileProcessor := files.NewProcessor(downloader, translator, tb.cfg.Bot.Language, tb.logger)
 	fileProcessor.SetMinVoiceDurationSec(tb.cfg.Artifacts.MinVoiceDurationSeconds)
 	fileProcessor.SetMaxFileSize(tb.cfg.Telegram.GetMaxDownloadBytes())
+	fileProcessor.SetMaxInlineTextChars(tb.cfg.Artifacts.GetMaxInlineTextChars())
 
 	// Set custom file processor
 	tb.bot.SetFileProcessor(fileProcessor)
