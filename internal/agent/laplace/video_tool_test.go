@@ -31,4 +31,14 @@ func TestBuildVideoGenerationSchema_EnumsFromConfig(t *testing.T) {
 	assert.Equal(t, []int{4, 6, 8}, props["duration"].(map[string]interface{})["enum"])
 	assert.Equal(t, []string{"prompt"}, schema["required"])
 	assert.Contains(t, props["prompt"].(map[string]interface{})["description"], "Reels")
+	assert.Contains(t, props, "audio")
+}
+
+func TestBuildVideoGenerationSchema_AudioAlwaysOnHidesAudio(t *testing.T) {
+	schema := buildVideoGenerationSchema(&config.VideoGeneratorConfig{
+		DefaultAspectRatio: "9:16", DefaultDuration: 6, AudioAlwaysOn: true,
+	})
+	props := schema["properties"].(map[string]interface{})
+	assert.NotContains(t, props, "audio")
+	assert.Contains(t, props["prompt"].(map[string]interface{})["description"], "silent clip is not possible")
 }
