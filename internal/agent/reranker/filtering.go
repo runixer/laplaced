@@ -47,11 +47,9 @@ func filterValidTopics(
 		)
 	}
 
-	return &Result{
-		Topics:    validTopics,
-		People:    result.People,    // Preserve people for next filter
-		Artifacts: result.Artifacts, // Preserve artifacts for next filter
-	}
+	out := *result // keep the other selections for the next filter
+	out.Topics = validTopics
+	return &out
 }
 
 // filterValidPeople removes hallucinated person IDs from the result (v0.5.1).
@@ -94,11 +92,9 @@ func filterValidPeople(
 		)
 	}
 
-	return &Result{
-		Topics:    result.Topics,
-		People:    validPeople,
-		Artifacts: result.Artifacts, // Preserve artifacts for next filter
-	}
+	out := *result
+	out.People = validPeople
+	return &out
 }
 
 // filterValidArtifacts removes hallucinated artifact IDs from the result (v0.6.0).
@@ -141,11 +137,9 @@ func filterValidArtifacts(
 		)
 	}
 
-	return &Result{
-		Topics:    result.Topics,
-		People:    result.People,
-		Artifacts: validArtifacts,
-	}
+	out := *result
+	out.Artifacts = validArtifacts
+	return &out
 }
 
 // sessionishIDRE matches the malformed artifact IDs the model emits when it
@@ -228,7 +222,9 @@ func recoverSessionArtifactIDs(
 		recovered++
 	}
 
-	return &Result{Topics: result.Topics, People: result.People, Artifacts: out}, recovered
+	recoveredResult := *result
+	recoveredResult.Artifacts = out
+	return &recoveredResult, recovered
 }
 
 // countSessionKept returns how many of the given artifact selections originated
@@ -247,4 +243,31 @@ func countSessionKept(selections []ArtifactSelection, artifactsMap map[int64]Art
 		}
 	}
 	return n
+}
+
+// filterValidProjects keeps only project IDs that were offered as candidates,
+// deduplicated, capped at limit.
+func filterValidProjects(result *Result, offered map[int64]ProjectCandidate, limit int) *Result {
+	if len(result.Projects) == 0 {
+		return result
+	}
+	var kept []ProjectSelection
+	seen := map[int64]bool{}
+	for _, p := range result.Projects {
+		id, err := parseProjectID(p.ID)
+		if err != nil || seen[id] {
+			continue
+		}
+		if _, ok := offered[id]; !ok {
+			continue
+		}
+		seen[id] = true
+		p.ID = fmt.Sprintf("Project:%d", id)
+		kept = append(kept, p)
+		if limit > 0 && len(kept) >= limit {
+			break
+		}
+	}
+	result.Projects = kept
+	return result
 }

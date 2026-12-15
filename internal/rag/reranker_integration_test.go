@@ -396,6 +396,7 @@ func TestRerankViaAgent_Success(t *testing.T) {
 		candidates,
 		nil, // personCandidates
 		nil, // artifactCandidates
+		nil, // projectCandidates
 		"enriched query",
 		"original query",
 		"[User]: test message",
@@ -470,7 +471,7 @@ func TestRerankViaAgent_SharedContext(t *testing.T) {
 		ctx,
 		userID,
 		candidates,
-		nil, nil,
+		nil, nil, nil,
 		"query",
 		"original",
 		"",
@@ -530,7 +531,7 @@ func TestRerankViaAgent_UnexpectedType(t *testing.T) {
 		context.Background(),
 		userID,
 		candidates,
-		nil, nil,
+		nil, nil, nil,
 		"query",
 		"original",
 		"",
@@ -602,6 +603,7 @@ func TestRerankViaAgent_WithArtifacts(t *testing.T) {
 		candidates,
 		nil, // personCandidates
 		artifactCandidates,
+		nil, // projectCandidates
 		"query",
 		"original",
 		"",

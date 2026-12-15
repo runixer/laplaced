@@ -158,8 +158,8 @@ func TestMigration020_RichDeliveryArtifactRefs(t *testing.T) {
 	if err := db.QueryRow("SELECT MAX(version) FROM schema_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 20 {
-		t.Fatalf("schema version = %d, want 20", version)
+	if version < 20 {
+		t.Fatalf("schema version = %d, want >= 20", version)
 	}
 	for _, table := range []string{
 		"history_transport_messages", "outbound_deliveries",
@@ -569,5 +569,36 @@ func TestMigration004_Backfill(t *testing.T) {
 	// "hello world" (11) + "hi there" (8) = 19
 	if sizeChars != 19 {
 		t.Errorf("Expected size_chars = 19, got %d", sizeChars)
+	}
+}
+
+func TestMigration021_ProjectCards(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if err := NewRunner(db, testLogger()).Run(); err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+	for _, table := range []string{"projects", "project_entries", "project_events"} {
+		var count int
+		if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&count); err != nil {
+			t.Fatalf("lookup %s: %v", table, err)
+		}
+		if count != 1 {
+			t.Fatalf("table %s missing", table)
+		}
+	}
+	// Status and provenance are constrained at the schema level too.
+	if _, err := db.Exec(`INSERT INTO projects (user_id, title, status) VALUES ('u', 't', 'bogus')`); err == nil {
+		t.Fatal("invalid project status accepted")
+	}
+	if _, err := db.Exec(`INSERT INTO projects (user_id, title) VALUES ('u', 't')`); err != nil {
+		t.Fatalf("insert project: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO project_entries (project_id, user_id, section, label, value, source) VALUES (1, 'u', 's', 'l', 'v', 'guess')`); err == nil {
+		t.Fatal("invalid entry source accepted")
 	}
 }

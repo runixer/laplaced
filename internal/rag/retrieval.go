@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/runixer/laplaced/internal/agent/reranker"
 	"github.com/runixer/laplaced/internal/llm"
 	"github.com/runixer/laplaced/internal/obs"
 	"github.com/runixer/laplaced/internal/storage"
@@ -57,6 +58,11 @@ type RetrievalOptions struct {
 	SkipEnrichment bool
 	Source         string        // "auto" for buildContext, "tool" for search_history
 	MediaParts     []interface{} // Multimodal content (images, audio) for enricher and reranker
+	// ProjectCandidates are the user's open project cards, offered to the
+	// reranker as-is (projects are few; no vector search). They never start
+	// a reranker run on their own: a turn without other candidates relies on
+	// the caller's session carry-over instead of paying for a reranker call.
+	ProjectCandidates []reranker.ProjectCandidate
 }
 
 func (s *Service) Retrieve(ctx context.Context, userID storage.ScopeID, query string, opts *RetrievalOptions) (*RetrievalResult, *RetrievalDebugInfo, error) {
@@ -90,6 +96,7 @@ func (s *Service) Retrieve(ctx context.Context, userID storage.ScopeID, query st
 		usedReranker        bool
 		selectedTopicIDs    []int64
 		selectedArtifactIDs []int64
+		selectedProjectIDs  []int64
 		spanErr             error
 	)
 	defer func() {
@@ -107,6 +114,12 @@ func (s *Service) Retrieve(ctx context.Context, userID storage.ScopeID, query st
 			// FilePart hashes from bot.current_media against the historical
 			// artifact IDs the reranker chose for the same prompt window.
 			span.SetAttributes(attribute.Int64Slice("rag.selected_artifact_ids", selectedArtifactIDs))
+		}
+		if len(opts.ProjectCandidates) > 0 {
+			span.SetAttributes(attribute.Int("rag.project_candidates", len(opts.ProjectCandidates)))
+		}
+		if len(selectedProjectIDs) > 0 {
+			span.SetAttributes(attribute.Int64Slice("rag.selected_project_ids", selectedProjectIDs))
 		}
 		obs.RecordContent(span, "rag.raw_query", query)
 		if debugInfo.EnrichedQuery != "" && debugInfo.EnrichedQuery != query {
@@ -175,6 +188,7 @@ func (s *Service) Retrieve(ctx context.Context, userID storage.ScopeID, query st
 			topicMap:            topicMap,
 			personCandidates:    personCandidates,
 			artifactCandidates:  artifactCandidates,
+			projectCandidates:   opts.ProjectCandidates,
 			contextualizedQuery: enrichedQuery,
 			originalQuery:       query,
 			currentMessages:     currentMessages,
@@ -220,6 +234,10 @@ func (s *Service) Retrieve(ctx context.Context, userID storage.ScopeID, query st
 	}
 	candidatesOut = len(result.Topics)
 	selectedArtifactIDs = append(selectedArtifactIDs, result.SelectedArtifactIDs...)
+	if rerankerOut != nil {
+		result.ProjectIDs = rerankerOut.selectedProjectIDs
+		selectedProjectIDs = result.ProjectIDs
+	}
 
 	// 10. Record metrics
 	debugInfo.PostReranker = result.Topics
@@ -321,6 +339,7 @@ type RetrievalResult struct {
 	People              []storage.Person // Selected by reranker (excludes inner circle)
 	Artifacts           []ArtifactResult // v0.6.0: Artifact summary matches
 	SelectedArtifactIDs []int64          // v0.6.0: Artifact IDs selected by reranker for full content loading
+	ProjectIDs          []int64          // Project cards selected by the reranker for this turn
 }
 
 // SearchPeople searches for people by vector similarity (v0.5.1).

@@ -325,6 +325,19 @@ type PeopleRepository interface {
 	UpdatePersonEmbeddingVersion(id int64, emb []float32, version string) error
 }
 
+// ProjectRepository stores project cards: the structured state of a user's
+// ongoing efforts (see project.go). Every method is scoped by user id.
+type ProjectRepository interface {
+	CreateProject(ctx context.Context, p Project, entries []ProjectEntry, events []ProjectEvent) (int64, error)
+	ApplyProjectChange(ctx context.Context, ch ProjectChange) (int64, error)
+	GetProject(ctx context.Context, userID ScopeID, projectID int64) (*Project, error)
+	ListProjects(ctx context.Context, userID ScopeID, statuses ...ProjectStatus) ([]Project, error)
+	GetProjectEntries(ctx context.Context, userID ScopeID, projectID int64) ([]ProjectEntry, error)
+	GetProjectEvents(ctx context.Context, userID ScopeID, projectID int64, limit int) ([]ProjectEvent, error)
+	TouchProjects(ctx context.Context, userID ScopeID, projectIDs []int64, at time.Time) error
+	DeleteProject(ctx context.Context, userID ScopeID, projectID int64) error
+}
+
 // ArtifactFilter defines filtering options for artifact queries.
 type ArtifactFilter struct {
 	UserID   ScopeID

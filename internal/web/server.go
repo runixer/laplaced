@@ -156,6 +156,7 @@ type Server struct {
 	maintenanceRepo storage.MaintenanceRepository
 	agentLogRepo    storage.AgentLogRepository
 	peopleRepo      storage.PeopleRepository
+	projectRepo     storage.ProjectRepository
 	scopeRepo       storage.ScopeRepository
 	artifactRepo    storage.ArtifactRepository
 	fileStorage     files.Storage
@@ -196,6 +197,11 @@ func NewServer(ctx context.Context, logger *slog.Logger, cfg *config.Config, fac
 // SetAgentLogRepo sets the agent log repository (used for debug UI)
 func (s *Server) SetAgentLogRepo(repo storage.AgentLogRepository) {
 	s.agentLogRepo = repo
+}
+
+// SetProjectRepository sets the project-card repository for the projects page.
+func (s *Server) SetProjectRepository(repo storage.ProjectRepository) {
+	s.projectRepo = repo
 }
 
 // SetPeopleRepository sets the people repository (v0.5.1)
@@ -269,6 +275,7 @@ func (s *Server) Start(ctx context.Context) error {
 		// Memory pages
 		mux.HandleFunc("/ui/debug/people", instrumentHandler("debug_people", s.peopleHandler))
 		mux.HandleFunc("/ui/debug/facts", instrumentHandler("debug_facts", s.factsHandler))
+		mux.HandleFunc("/ui/debug/projects", instrumentHandler("debug_projects", s.projectsHandler))
 		mux.HandleFunc("/ui/debug/topics", instrumentHandler("debug_topics", s.topicsHandler))
 		mux.HandleFunc("/ui/debug/artifacts", instrumentHandler("debug_artifacts", s.artifactsHandler))
 		mux.HandleFunc("/ui/debug/artifacts/download", instrumentHandler("debug_artifacts_download", s.artifactDownloadHandler))
@@ -1429,6 +1436,78 @@ func (s *Server) peopleHandler(w http.ResponseWriter, r *http.Request) {
 	pageData.Data = data
 
 	if err := s.renderer.Render(w, "people.html", pageData, ui.GetFuncMap()); err != nil {
+		s.logger.Error("failed to render template", "error", err)
+		http.Error(w, "Failed to render template", http.StatusInternalServerError)
+	}
+}
+
+// projectCardView is one project on the projects page.
+type projectCardView struct {
+	Project storage.Project
+	Entries []storage.ProjectEntry
+	Events  []storage.ProjectEvent
+}
+
+// projectsHandler displays the selected user's project cards with their
+// provenance and change log.
+func (s *Server) projectsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	pageData, err := s.getCommonData(r)
+	if err != nil {
+		s.logger.Error("failed to get common page data", "error", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	if s.projectRepo == nil {
+		http.Error(w, "Project repository not configured", http.StatusInternalServerError)
+		return
+	}
+
+	statuses := []storage.ProjectStatus{storage.ProjectActive, storage.ProjectPaused, storage.ProjectCompleted, storage.ProjectArchived}
+	filter := storage.ProjectStatus(r.URL.Query().Get("status"))
+	var list []storage.Project
+	if pageData.SelectedUserID != "" {
+		var listErr error
+		if storage.ValidProjectStatus(filter) {
+			list, listErr = s.projectRepo.ListProjects(r.Context(), pageData.SelectedUserID, filter)
+		} else {
+			filter = ""
+			list, listErr = s.projectRepo.ListProjects(r.Context(), pageData.SelectedUserID)
+		}
+		if listErr != nil {
+			s.logger.Error("failed to list projects", "error", listErr, "user_id", pageData.SelectedUserID)
+			http.Error(w, "Failed to list projects", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	cards := make([]projectCardView, 0, len(list))
+	for _, p := range list {
+		entries, err := s.projectRepo.GetProjectEntries(r.Context(), pageData.SelectedUserID, p.ID)
+		if err != nil {
+			s.logger.Error("failed to load project entries", "error", err, "project_id", p.ID)
+			http.Error(w, "Failed to load project", http.StatusInternalServerError)
+			return
+		}
+		events, err := s.projectRepo.GetProjectEvents(r.Context(), pageData.SelectedUserID, p.ID, 30)
+		if err != nil {
+			s.logger.Error("failed to load project events", "error", err, "project_id", p.ID)
+			http.Error(w, "Failed to load project", http.StatusInternalServerError)
+			return
+		}
+		cards = append(cards, projectCardView{Project: p, Entries: entries, Events: events})
+	}
+
+	pageData.Data = struct {
+		Cards        []projectCardView
+		Statuses     []storage.ProjectStatus
+		FilterStatus storage.ProjectStatus
+	}{Cards: cards, Statuses: statuses, FilterStatus: filter}
+
+	if err := s.renderer.Render(w, "projects.html", pageData, ui.GetFuncMap()); err != nil {
 		s.logger.Error("failed to render template", "error", err)
 		http.Error(w, "Failed to render template", http.StatusInternalServerError)
 	}

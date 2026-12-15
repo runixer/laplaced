@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The bot can watch YouTube videos (including Shorts and link-only videos) and remembers what was in them for follow-up questions.
+- Project cards: for long-running efforts (a garment, a renovation, a treatment course) the bot keeps a card with the agreed numbers, decisions and progress, uses it instead of old screenshots or guesses, and shows the cards on a new dashboard page (`projects.enabled`, on by default).
 
 ## [0.12.1] - 2026-11-05
 

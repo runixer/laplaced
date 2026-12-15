@@ -42,6 +42,16 @@ func parseArtifactID(id string) (int64, error) {
 	return 0, fmt.Errorf("invalid artifact ID format: %s", id)
 }
 
+// parseProjectID extracts numeric ID from "Project:N" format.
+func parseProjectID(id string) (int64, error) {
+	re := regexp.MustCompile(`^(?:Project:)?(\d+)$`)
+	matches := re.FindStringSubmatch(id)
+	if len(matches) == 2 {
+		return strconv.ParseInt(matches[1], 10, 64)
+	}
+	return 0, fmt.Errorf("invalid project ID format: %s", id)
+}
+
 // Request parameters for Reranker agent.
 const (
 	// ParamCandidates is the key for reranker candidates ([]Candidate).
@@ -50,6 +60,8 @@ const (
 	ParamPersonCandidates = "person_candidates"
 	// ParamArtifactCandidates is the key for artifact candidates ([]ArtifactCandidate) (v0.6.0).
 	ParamArtifactCandidates = "artifact_candidates"
+	// ParamProjectCandidates is the key for open-project candidates ([]ProjectCandidate).
+	ParamProjectCandidates = "project_candidates"
 	// ParamContextualizedQuery is the key for enriched query (string).
 	ParamContextualizedQuery = "contextualized_query"
 	// ParamOriginalQuery is the key for original user query (string).
@@ -102,11 +114,30 @@ func (a *ArtifactSelection) GetNumericID() (int64, error) {
 	return parseArtifactID(a.ID)
 }
 
+// ProjectSelection represents a selected project card with explanation.
+// ID is stored as string with prefix "Project:N" for unified ID format.
+type ProjectSelection struct {
+	Reason string `json:"reason"`
+	ID     string `json:"id"` // Format: "Project:N"
+}
+
 // Result contains the output of the reranker.
 type Result struct {
 	Topics    []TopicSelection    // Final selected topics with reasons
 	People    []PersonSelection   // Final selected people with reasons (v0.5.1)
 	Artifacts []ArtifactSelection // Final selected artifacts with reasons (v0.6.0)
+	Projects  []ProjectSelection  // Final selected project cards with reasons
+}
+
+// ProjectIDs returns just the project IDs.
+func (r *Result) ProjectIDs() []int64 {
+	ids := make([]int64, 0, len(r.Projects))
+	for _, p := range r.Projects {
+		if id, err := parseProjectID(p.ID); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // TopicIDs returns just the topic IDs (for backward compatibility).
@@ -178,6 +209,15 @@ type ArtifactCandidate struct {
 	RAGHints     []string // Questions this artifact might answer
 }
 
+// ProjectCandidate is an open project offered for selection. Projects are
+// few per user, so every open one is offered (no vector search). IsSession
+// marks a project already used in the active session.
+type ProjectCandidate struct {
+	ProjectID int64
+	Project   storage.Project
+	IsSession bool
+}
+
 // ReasoningEntry holds reasoning text for one iteration.
 type ReasoningEntry struct {
 	Iteration int    `json:"iteration"`
@@ -196,6 +236,7 @@ type trace struct {
 	selectedTopics    []TopicSelection
 	selectedPeople    []PersonSelection   // v0.5.1
 	selectedArtifacts []ArtifactSelection // v0.6.0
+	selectedProjects  []ProjectSelection
 	fallbackReason    string
 	reasoning         []ReasoningEntry
 	systemPrompt      string                // Full system prompt for debug UI
@@ -208,10 +249,12 @@ type trace struct {
 	modelRawTopics    int
 	modelRawPeople    int
 	modelRawArtifacts int
+	modelRawProjects  int
 	// Counts after filterValid* — what survived ID validation against candidates.
 	modelKeptTopics    int
 	modelKeptPeople    int
 	modelKeptArtifacts int
+	modelKeptProjects  int
 
 	// Session-injection telemetry: how many artifact candidates entered with the
 	// IsSession marker, and how many of those survived to the kept set. Lets us
@@ -236,4 +279,6 @@ type response struct {
 	People      json.RawMessage `json:"people"`       // v0.5.1: with reasons
 	ArtifactIDs json.RawMessage `json:"artifact_ids"` // v0.6.0: artifact IDs
 	Artifacts   json.RawMessage `json:"artifacts"`    // v0.6.0: with reasons
+	ProjectIDs  json.RawMessage `json:"project_ids"`  // project card IDs
+	Projects    json.RawMessage `json:"projects"`     // fallback key
 }

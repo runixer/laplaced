@@ -46,6 +46,7 @@ type rerankerInput struct {
 	topicMap            map[int64]storage.Topic
 	personCandidates    []reranker.PersonCandidate
 	artifactCandidates  []reranker.ArtifactCandidate
+	projectCandidates   []reranker.ProjectCandidate
 	contextualizedQuery string
 	originalQuery       string
 	currentMessages     string
@@ -60,6 +61,7 @@ type rerankerOutput struct {
 	topicReasons         map[int64]string // ID -> reason
 	selectedPersonIDs    []int64
 	selectedArtifactIDs  []int64
+	selectedProjectIDs   []int64
 	personCandidates     []reranker.PersonCandidate // For final result
 	fallbackReason       string
 	inputTokensEstimated int
@@ -142,7 +144,7 @@ func (s *Service) executeReranker(ctx context.Context, userID storage.ScopeID, i
 	}
 
 	// Call reranker agent
-	result, fallbackReason, inputTokensEstimated, err := s.rerankViaAgent(ctx, userID, candidates, input.personCandidates, input.artifactCandidates,
+	result, fallbackReason, inputTokensEstimated, err := s.rerankViaAgent(ctx, userID, candidates, input.personCandidates, input.artifactCandidates, input.projectCandidates,
 		input.contextualizedQuery, input.originalQuery, input.currentMessages, input.userProfile, input.recentTopics, input.mediaParts)
 	if err != nil {
 		s.logger.Warn("reranker failed, falling back to vector search", "error", err)
@@ -153,6 +155,7 @@ func (s *Service) executeReranker(ctx context.Context, userID storage.ScopeID, i
 	output := &rerankerOutput{
 		topicReasons:         make(map[int64]string),
 		selectedArtifactIDs:  result.ArtifactIDs(),
+		selectedProjectIDs:   result.ProjectIDs(),
 		fallbackReason:       fallbackReason,
 		inputTokensEstimated: inputTokensEstimated,
 	}
@@ -499,6 +502,7 @@ func (s *Service) rerankViaAgent(
 	candidates []reranker.Candidate,
 	personCandidates []reranker.PersonCandidate,
 	artifactCandidates []reranker.ArtifactCandidate,
+	projectCandidates []reranker.ProjectCandidate,
 	contextualizedQuery string,
 	originalQuery string,
 	currentMessages string,
@@ -517,6 +521,7 @@ func (s *Service) rerankViaAgent(
 			reranker.ParamCandidates:          candidates,
 			reranker.ParamPersonCandidates:    personCandidates,
 			reranker.ParamArtifactCandidates:  artifactCandidates,
+			reranker.ParamProjectCandidates:   projectCandidates,
 			reranker.ParamContextualizedQuery: contextualizedQuery,
 			reranker.ParamOriginalQuery:       originalQuery,
 			reranker.ParamCurrentMessages:     currentMessages,

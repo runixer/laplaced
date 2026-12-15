@@ -23,6 +23,7 @@ import (
 	"github.com/runixer/laplaced/internal/i18n"
 	"github.com/runixer/laplaced/internal/llm"
 	"github.com/runixer/laplaced/internal/obs"
+	"github.com/runixer/laplaced/internal/projects"
 	"github.com/runixer/laplaced/internal/rag"
 	"github.com/runixer/laplaced/internal/storage"
 )
@@ -44,6 +45,7 @@ type Laplace struct {
 	translator   *i18n.Translator
 	agentLogger  *agentlog.Logger
 	logger       *slog.Logger
+	projects     *projects.Service // project cards; nil = feature off
 
 	// Pre-built tools
 	tools []llm.Tool
@@ -78,6 +80,12 @@ func New(
 // content loading is skipped.
 func (l *Laplace) SetFileStorage(fs files.Storage) {
 	l.fileStorage = fs
+}
+
+// SetProjectService wires project cards into context assembly. Cards are
+// injected only while cfg.ProjectsActive() also holds.
+func (l *Laplace) SetProjectService(svc *projects.Service) {
+	l.projects = svc
 }
 
 // SetAgentLogger sets the agent logger for debug logging.

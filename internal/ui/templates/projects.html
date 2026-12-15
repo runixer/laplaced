@@ -1,0 +1,90 @@
+{{define "title"}}Projects{{end}}
+{{define "styles"}}
+<style>
+    .badge-status-active { background-color: #198754; color: white; }
+    .badge-status-paused { background-color: #ffc107; color: #212529; }
+    .badge-status-completed { background-color: #0d6efd; color: white; }
+    .badge-status-archived { background-color: #adb5bd; color: white; }
+    .badge-source-user { background-color: #198754; color: white; }
+    .badge-source-agreed { background-color: #6f42c1; color: white; }
+    .badge-source-computed { background-color: #0dcaf0; color: #212529; }
+    .badge-source-source { background-color: #fd7e14; color: white; }
+    .entry-prev { color: #6c757d; font-size: 0.85rem; }
+    .entry-note { color: #495057; font-size: 0.9rem; }
+    .event-row { font-size: 0.85rem; }
+</style>
+{{end}}
+
+{{define "content"}}
+    <div class="row mb-3 align-items-center">
+        <div class="col-auto">
+            <span class="text-muted me-2">Status:</span>
+            <a href="/ui/debug/projects" class="btn btn-sm {{if eq .Data.FilterStatus ""}}btn-primary{{else}}btn-outline-primary{{end}}">All</a>
+            {{range .Data.Statuses}}
+            <a href="/ui/debug/projects?status={{.}}" class="btn btn-sm {{if eq $.Data.FilterStatus .}}btn-primary{{else}}btn-outline-primary{{end}}">{{.}}</a>
+            {{end}}
+        </div>
+    </div>
+
+    {{if eq (len .Data.Cards) 0}}
+    <div class="alert alert-info">
+        No projects. The chat model creates a project card when the user starts a multi-session effort (a garment, a renovation, a training plan).
+    </div>
+    {{else}}
+    {{range .Data.Cards}}
+    <div class="card shadow-sm mb-3">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+            <strong>[Project:{{.Project.ID}}] {{.Project.Title}}</strong>
+            <span class="badge badge-status-{{.Project.Status}}">{{.Project.Status}}</span>
+            <span class="text-muted small ms-auto">v{{.Project.Version}} · created {{.Project.CreatedAt.Format "2006-01-02"}} · updated {{.Project.UpdatedAt.Format "2006-01-02 15:04"}}{{if .Project.LastUsedAt}} · used {{.Project.LastUsedAt.Format "2006-01-02 15:04"}}{{end}}</span>
+        </div>
+        <div class="card-body">
+            {{if .Project.Summary}}<p class="mb-1"><strong>Summary:</strong> {{.Project.Summary}}</p>{{end}}
+            {{if .Project.NextStep}}<p class="mb-2"><strong>Next step:</strong> {{.Project.NextStep}}</p>{{end}}
+            {{if .Entries}}
+            <div class="table-responsive">
+                <table class="table table-sm mb-2">
+                    <thead class="table-light">
+                        <tr><th>Section</th><th>Label</th><th>Value</th><th>Source</th><th>Note</th><th>Updated</th></tr>
+                    </thead>
+                    <tbody>
+                        {{range .Entries}}
+                        <tr>
+                            <td class="text-muted">{{.Section}}</td>
+                            <td>{{.Label}}</td>
+                            <td><strong>{{.Value}}</strong>{{if .PrevValue}}<div class="entry-prev">was: {{derefString .PrevValue}}</div>{{end}}</td>
+                            <td><span class="badge badge-source-{{.Source}}">{{.Source}}</span>{{if .SourceRef}}<div class="small text-muted">{{.SourceRef}}</div>{{end}}</td>
+                            <td class="entry-note">{{.Note}}</td>
+                            <td class="text-muted small">{{.UpdatedAt.Format "2006-01-02"}}</td>
+                        </tr>
+                        {{end}}
+                    </tbody>
+                </table>
+            </div>
+            {{end}}
+            {{if .Events}}
+            <details>
+                <summary class="text-muted small">Change log ({{len .Events}} most recent)</summary>
+                <table class="table table-sm mt-2 mb-0">
+                    <tbody>
+                    {{range .Events}}
+                        <tr class="event-row">
+                            <td class="text-muted text-nowrap">{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+                            <td>{{.Actor}}</td>
+                            <td>{{.Op}}</td>
+                            <td>{{if .Section}}{{.Section}} / {{end}}{{.Label}}</td>
+                            <td>{{if .OldValue}}<span class="text-muted">{{derefString .OldValue}}</span> → {{end}}{{if .NewValue}}{{derefString .NewValue}}{{end}}</td>
+                            <td class="text-muted">{{.Reason}}</td>
+                        </tr>
+                    {{end}}
+                    </tbody>
+                </table>
+            </details>
+            {{end}}
+        </div>
+    </div>
+    {{end}}
+    {{end}}
+{{end}}
+
+{{define "scripts"}}{{end}}
