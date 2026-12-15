@@ -1,6 +1,7 @@
 package textutil
 
 import (
+	"strconv"
 	"testing"
 	"unicode/utf8"
 
@@ -35,3 +36,35 @@ func TestTruncateRunes(t *testing.T) {
 		})
 	}
 }
+
+func TestTruncateMiddle(t *testing.T) {
+	marker := func(omitted, total int) string {
+		return "\n\n[... truncated: " + itoa(omitted) + " of " + itoa(total) + " characters omitted ...]\n\n"
+	}
+	tests := []struct {
+		name        string
+		s           string
+		max         int
+		want        string
+		wantOmitted int
+	}{
+		{"shorter than max", "hello", 10, "hello", 0},
+		{"exactly max", "hello", 5, "hello", 0},
+		{"multibyte fits by runes", "привет", 6, "привет", 0},
+		{"ascii keeps head and tail", "abcdefghij0123456789", 10, "abcdefgh" + marker(10, 20) + "89", 10},
+		{"cyrillic cut on rune boundaries", "абвгдеёжзийклмнопрст", 10, "абвгдеёж" + marker(10, 20) + "ст", 10},
+		{"zero max keeps only the marker", "hello", 0, marker(5, 5), 5},
+		{"negative max behaves like zero", "hello", -3, marker(5, 5), 5},
+		{"empty string with negative max stays empty", "", -1, "", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, omitted := TruncateMiddle(tt.s, tt.max)
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.wantOmitted, omitted)
+			assert.True(t, utf8.ValidString(got))
+		})
+	}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

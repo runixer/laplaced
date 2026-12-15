@@ -498,6 +498,7 @@ artifacts:
   storage_path: "data/artifacts"
   allowed_types: ["image", "voice", "pdf", "video_note", "video", "document"]
   min_voice_duration_seconds: 300  # порог RAG-индексации: 0 = индексировать все, -1 = отключить голос-артефакты, N = индексировать голос >= N сек (короче — сохраняются сырыми для replay, но без индексации)
+  max_inline_text_chars: 400000   # text documents longer than this reach the LLM as head + truncation marker + tail (current message, recall, extractor); the stored file stays whole
 
 # Extractor agent (processing settings)
 agents:
@@ -528,6 +529,7 @@ agents:
 | `LAPLACED_ARTIFACTS_STORAGE_PATH` | Path for file storage |
 | `LAPLACED_ARTIFACTS_ALLOWED_TYPES` | Comma-separated file types to process |
 | `LAPLACED_ARTIFACTS_MIN_VOICE_DURATION_SECONDS` | Voice RAG-index threshold (0=index all, -1=disable; shorter voices still retained raw for replay) |
+| `LAPLACED_ARTIFACTS_MAX_INLINE_TEXT_CHARS` | Character budget for a text document sent to the LLM (default 400000) |
 | `LAPLACED_EXTRACTOR_MAX_FILE_SIZE_MB` | Max file size |
 | `LAPLACED_EXTRACTOR_POLLING_INTERVAL` | Background polling interval |
 | `LAPLACED_EXTRACTOR_TIMEOUT` | Single file timeout |
@@ -684,19 +686,16 @@ go test ./internal/agent/laplace/... -run Artifact
 ### Manual Testing (testbot)
 
 ```bash
-# Отправить сообщение с файлом и проверить обработку
-go run ./cmd/testbot send "Check this document" --file docs/example.pdf
+# Send a text document through the full pipeline (temporary DB)
+go run ./cmd/testbot --db "" send --document notes.txt "what is in this file?"
 
-# Проверить артефакты в БД
-go run ./cmd/testbot check-artifacts
-
-# Триггернуть обработку
-go run ./cmd/testbot process-artifacts
+# Run the Extractor agent on one artifact
+go run ./cmd/testbot extract <artifact_id>
 ```
 
 ## Ограничения
 
 1. **Нет OCR** — текст из изображений извлекается только если Gemini его "видит"
 2. **Нет поиска внутри файла** — только summary-based search
-3. **Большие файлы** — ограничены `max_file_size_mb` (20MB default)
+3. **Большие файлы** — ограничены `max_file_size_mb` (20MB default). Text documents are additionally capped at `artifacts.max_inline_text_chars` characters (400K by default) before they reach the LLM: text tokenizes far denser than media, and a 2.9 MB generated `.py` file came to 2M tokens, twice Gemini's limit. Only the start and end are kept, with a marker saying how much was cut; the stored file stays whole. A recalled document over the cap is sent as a text part rather than a base64 file, so traces keep it verbatim and replay still works.
 4. **Нет GC** — файлы не удаляются автоматически (personal bot scale)

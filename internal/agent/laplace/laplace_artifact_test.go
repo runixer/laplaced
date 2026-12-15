@@ -464,3 +464,46 @@ func TestHasLiveAudioVideo(t *testing.T) {
 		})
 	}
 }
+
+// TestArtifactLoader_LargeTextDocumentTruncated checks that a recalled text
+// document over artifacts.max_inline_text_chars is sent as capped text (head
+// + marker + tail) instead of the whole file, and that a small one keeps the
+// usual base64 file part.
+func TestArtifactLoader_LargeTextDocumentTruncated(t *testing.T) {
+	tests := []struct {
+		name     string
+		content  string
+		wantText string // "" = expect a file part, not text
+	}{
+		{"small document stays a file part", "short", ""},
+		{"large document becomes capped text", "abcdefghij0123456789",
+			"memory_1_notes.txt:\n\nabcdefgh\n\n[... truncated: 10 of 20 characters omitted ...]\n\n89"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, _, agent, mockStore, tempDir := setupArtifactTest(t)
+			cfg.Artifacts.MaxInlineTextChars = 10
+			userID := storage.ScopeID("123")
+
+			require.NoError(t, os.WriteFile(filepath.Join(tempDir, "notes.txt"), []byte(tt.content), 0600))
+			mockStore.On("GetArtifact", userID, int64(1)).Return(&storage.Artifact{
+				ID: 1, State: "ready", FileType: "document", FilePath: "notes.txt",
+				FileSize: int64(len(tt.content)), MimeType: "text/plain", OriginalName: "notes.txt",
+				CreatedAt: time.Now(),
+			}, nil)
+			mockStore.On("IncrementContextLoadCount", userID, []int64{1}).Return(nil)
+
+			parts, err := agent.artifactLoader().Load(context.Background(), userID, []int64{1})
+			require.NoError(t, err)
+			require.Len(t, parts, 1)
+			text, isText := parts[0].Part.(llm.TextPart)
+			if tt.wantText == "" {
+				assert.False(t, isText, "small document must stay a file part")
+			} else {
+				require.True(t, isText, "large document must be sent as text")
+				assert.Equal(t, tt.wantText, text.Text)
+			}
+			mockStore.AssertExpectations(t)
+		})
+	}
+}

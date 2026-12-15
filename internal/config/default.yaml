@@ -500,3 +500,7 @@ artifacts:
   storage_path: "data/artifacts"
   allowed_types: ["image", "voice", "pdf", "video_note", "video", "document"]
   min_voice_duration_seconds: 300  # Only save voice messages >= 5min as artifacts (0 = save all, -1 = disable)
+  # Text documents longer than this (in characters) reach the LLM with their head
+  # and tail kept around a truncation marker: current message, recalled artifact,
+  # and extractor input alike. The full file is still stored.
+  max_inline_text_chars: 400000

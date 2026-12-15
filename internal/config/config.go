@@ -713,10 +713,30 @@ type ArtifactsConfig struct {
 	// Voice settings (about storage filtering, not extraction)
 	MinVoiceDurationSeconds int `yaml:"min_voice_duration_seconds" env:"LAPLACED_ARTIFACTS_MIN_VOICE_DURATION_SECONDS"` // gates RAG-indexing of voice: 0 = index all, -1 = disable voice artifacts, N = index voices >= N sec (shorter are still retained raw for replay)
 
+	// MaxInlineTextChars caps how much of a text document (current message,
+	// recalled artifact, extractor input) is sent to the LLM; longer texts
+	// keep their head and tail around a truncation marker. 0 = default.
+	MaxInlineTextChars int `yaml:"max_inline_text_chars" env:"LAPLACED_ARTIFACTS_MAX_INLINE_TEXT_CHARS"`
+
 	// S3, when present, switches the artifact blob store from the local disk
 	// (StoragePath) to an S3-compatible bucket. Absence keeps the local backend,
 	// so the home deployment is byte-identical. Capability block, not a mode flag.
 	S3 *S3Config `yaml:"s3"`
+}
+
+// DefaultMaxInlineTextChars is the inline text budget when
+// artifacts.max_inline_text_chars is unset. Real text documents that worked
+// never exceeded ~350K characters; the densest one measured (generated
+// data in a .py file) cost 1.44 characters per token, so 400K characters stay
+// under ~280K tokens even in that worst case — far from Gemini's 1M limit.
+const DefaultMaxInlineTextChars = 400_000
+
+// GetMaxInlineTextChars returns the inline text budget in runes.
+func (c *ArtifactsConfig) GetMaxInlineTextChars() int {
+	if c.MaxInlineTextChars > 0 {
+		return c.MaxInlineTextChars
+	}
+	return DefaultMaxInlineTextChars
 }
 
 // S3Config configures an S3-compatible artifact backend (Yandex Object Storage).

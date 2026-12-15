@@ -829,6 +829,28 @@ func TestExtractor_BuildMultimodalMessages_Document(t *testing.T) {
 	assert.Equal(t, string(testData), textPart.Text)
 }
 
+// TestExtractor_BuildMultimodalMessages_LargeDocumentTruncated checks that a
+// text document over artifacts.max_inline_text_chars reaches the extractor
+// capped, so a large file no longer fails extraction for good.
+func TestExtractor_BuildMultimodalMessages_LargeDocumentTruncated(t *testing.T) {
+	mockClient := &testutil.MockLLMClient{}
+	mockStorage := &testutil.MockStorage{}
+	cfg := testutil.TestConfig()
+	cfg.Artifacts.MaxInlineTextChars = 10
+	extractor := New(agent.NewExecutor(mockClient, nil, testutil.TestLogger()), testutil.TestTranslator(t), cfg,
+		testutil.TestLogger(), files.NewFileStorage(t.TempDir(), testutil.TestLogger()), mockClient, mockStorage)
+
+	testData := []byte("abcdefghij0123456789")
+	artifact := testExtractorArtifact("document", int64(len(testData)))
+	req := &agent.Request{Params: map[string]any{ParamArtifact: artifact}}
+
+	messages, err := extractor.buildMultimodalMessages(context.Background(), req, artifact, testData)
+	require.NoError(t, err)
+
+	textPart := messages[1].Content.([]interface{})[0].(llm.TextPart)
+	assert.Equal(t, "abcdefgh\n\n[... truncated: 10 of 20 characters omitted ...]\n\n89", textPart.Text)
+}
+
 // TestExtractor_BuildMultimodalMessages_UnknownType tests fallback for unknown file types.
 func TestExtractor_BuildMultimodalMessages_UnknownType(t *testing.T) {
 	mockClient := &testutil.MockLLMClient{}

@@ -275,12 +275,14 @@ func (l *Laplace) Execute(ctx context.Context, req *Request, toolHandler ToolHan
 			UserID:    string(req.UserID),
 		}
 		if synthesisTurn {
-			// Keep the tool declarations but forbid calling them. Dropping
-			// Tools entirely is not enough: after a run of tool-call turns
-			// Gemini keeps emitting function calls by momentum even when the
-			// request offers no tools (observed on the search-policy eval),
-			// which left content empty and surfaced the placeholder reply.
-			orReq.ToolChoice = "none"
+			// No tools, and the tool rounds rewritten as plain dialogue. With
+			// native tool_calls / tool messages in the history, Gemini keeps
+			// calling tools whether the request withholds them or sets
+			// tool_choice "none" (replayed on a captured synthesis turn: 0/8
+			// text answers either way, 8/8 once flattened). Only this
+			// request is flattened; orMessages keeps the native history.
+			orReq.Tools = nil
+			orReq.Messages = l.flattenToolRounds(orMessages)
 		}
 
 		tracker.StartTurn()

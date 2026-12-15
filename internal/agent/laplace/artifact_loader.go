@@ -18,6 +18,7 @@ import (
 	"github.com/runixer/laplaced/internal/llm"
 	"github.com/runixer/laplaced/internal/obs"
 	"github.com/runixer/laplaced/internal/storage"
+	"github.com/runixer/laplaced/internal/textutil"
 )
 
 // ArtifactLoader turns reranker-selected artifact IDs into recalled
@@ -258,6 +259,20 @@ func (al *ArtifactLoader) recalledPart(artifact *storage.Artifact, fileData []by
 		return nil, kind, false
 	}
 	fileName = fmt.Sprintf("memory_%d_%s", artifact.ID, fileName)
+	// An oversized text document is recalled as capped text, the same way
+	// the chat turn inlines it, or it would push the request past the
+	// model's context window. It goes in as a text part rather than a
+	// base64 file part: the trace redacts base64 by the hash of the bytes
+	// sent, and a truncated payload's hash matches no stored artifact, so
+	// replay could not restore it. Plain text is recorded verbatim.
+	if artifact.FileType == "document" {
+		text, omitted := textutil.TruncateMiddle(string(fileData), al.cfg.Artifacts.GetMaxInlineTextChars())
+		if omitted > 0 {
+			al.logger.Info("recalled text document truncated for the LLM",
+				"artifact_id", artifact.ID, "bytes", len(fileData), "omitted_chars", omitted)
+			return llm.TextPart{Type: "text", Text: fileName + ":\n\n" + text}, kind, true
+		}
+	}
 	// Normalize MIME type for Gemini (e.g., text/x-web-markdown -> text/plain)
 	mimeType = files.NormalizeMimeForGemini(mimeType)
 	dataURL := fmt.Sprintf("data:%s;base64,%s", mimeType, base64.StdEncoding.EncodeToString(fileData))
