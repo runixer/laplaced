@@ -98,13 +98,15 @@ func TestGenerate_RequestOverridesAndFrames(t *testing.T) {
 func TestGenerate_AudioAlwaysOn(t *testing.T) {
 	tests := []struct {
 		name      string
+		cfgAudio  bool
 		alwaysOn  bool
 		reqAudio  *bool
 		wantAudio bool
 	}{
-		{"silent request honoured when the model allows it", false, testutil.Ptr(false), false},
-		{"silent request forced to audio when the model always has sound", true, testutil.Ptr(false), true},
-		{"default audio stays on", true, nil, true},
+		{"silent request honoured when the model allows it", true, false, testutil.Ptr(false), false},
+		{"silent request forced to audio when the model always has sound", true, true, testutil.Ptr(false), true},
+		{"silent config default forced to audio", false, true, nil, true},
+		{"silent config default kept when the model allows it", false, false, nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -115,6 +117,7 @@ func TestGenerate_AudioAlwaysOn(t *testing.T) {
 			m.On("GetVideoContent", mock.Anything, "j", 0).Return(mp4Bytes, nil)
 
 			cfg := testCfg()
+			cfg.GenerateAudio = tt.cfgAudio
 			cfg.AudioAlwaysOn = tt.alwaysOn
 			_, err := New(m, cfg, testutil.TestLogger()).Generate(context.Background(), Request{Prompt: "x", Audio: tt.reqAudio})
 			require.NoError(t, err)

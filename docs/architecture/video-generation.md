@@ -90,17 +90,17 @@ tools:
 ```
 
 **Since 2026-12 the default is `gemini-omni-1.2-flash`.** It ranks first on the
-public text-to-video and image-to-video arenas, where `veo-3.1-lite` sits near the
-bottom. In a side-by-side on the bot's own scenarios both spoke Russian lines
+public LMArena text-to-video and image-to-video boards, where `veo-3.1-lite` is
+not in the top 15 (36th–37th of ~45 on Artificial Analysis). In a side-by-side on the bot's own scenarios both spoke Russian lines
 verbatim, but Omni kept a numbered grid's numbers fixed where Veo morphed them,
-and finished in ~45 s instead of ~60 s. It costs ~$0.42 per 6 s at 720p against
-Veo's $0.30. Omni always adds a soundtrack and answers `generate_audio: false` with
+and finished in 40–50 s instead of 47–67 s. It costs ~$0.42 per 6 s at 720p
+against Veo's $0.30. Omni always adds a soundtrack and answers `generate_audio: false` with
 HTTP 400, so `audio_always_on: true` makes every request ask for audio and marks
 a silent request with the span attribute `videogen.audio_forced`. Seedance 2.5
-Flash refuses first frames that look like a real person, and HappyWan takes 4–6
+Flash refuses first frames that look like a real person, and HappyWan takes 3.5–6
 minutes per clip, over the 5-minute job timeout.
 
-Earlier choice: `veo-3.1-lite` дословно
+Предыдущий выбор (2026-11): `veo-3.1-lite` дословно
 произносит русские реплики, ~75 с и ~$0.30 за 6 с в 720p. `veo-3.1-fast` даёт то
 же качество вдвое дороже. Kling, Wan и Seedance на русской речи заметно хуже или
 игнорируют `generate_audio`. Если в промпте упомянуть Reels или смартфон, Veo

@@ -497,7 +497,7 @@ type VideoGeneratorConfig struct {
 	SupportedAspectRatios []string `yaml:"supported_aspect_ratios" env:"LAPLACED_VIDEO_GENERATOR_SUPPORTED_ASPECT_RATIOS" env-separator:","`
 	SupportedDurations    []int    `yaml:"supported_durations" env:"LAPLACED_VIDEO_GENERATOR_SUPPORTED_DURATIONS" env-separator:","`
 	// GenerateAudio is the default for the soundtrack (speech, ambience);
-	// the tool call may override it per request.
+	// the tool call may override it per request unless AudioAlwaysOn is set.
 	GenerateAudio bool `yaml:"generate_audio" env:"LAPLACED_VIDEO_GENERATOR_GENERATE_AUDIO"`
 	// AudioAlwaysOn marks models that always produce a soundtrack and reject
 	// generate_audio=false (Gemini Omni): every request then asks for audio.

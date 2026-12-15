@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Video generation now uses Gemini Omni 1.2 Flash by default, which follows prompts better and keeps on-screen text stable (`agents.video_generator.audio_always_on` for models that always add sound).
+- Video generation now uses Gemini Omni 1.2 Flash by default, which follows prompts better and keeps on-screen text stable; clips now always have sound and cost about 40% more (`agents.video_generator.audio_always_on`; set it to false if you switch back to Veo).
 
 ### Fixed
 
