@@ -195,8 +195,9 @@ func sendFileMessage(ctx context.Context, tb *testBot, tgID int64, voicePath, do
 		Caption: messageText,
 	}
 	if documentPath != "" {
-		mimeType := mime.TypeByExtension(filepath.Ext(documentPath))
-		if mimeType == "" {
+		// Telegram reports a bare media type; drop parameters like charset.
+		mimeType, _, err := mime.ParseMediaType(mime.TypeByExtension(filepath.Ext(documentPath)))
+		if err != nil || mimeType == "" {
 			mimeType = "text/plain"
 		}
 		msg.Document = &telegram.Document{

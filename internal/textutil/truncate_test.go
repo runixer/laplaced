@@ -55,6 +55,7 @@ func TestTruncateMiddle(t *testing.T) {
 		{"cyrillic cut on rune boundaries", "абвгдеёжзийклмнопрст", 10, "абвгдеёж" + marker(10, 20) + "ст", 10},
 		{"zero max keeps only the marker", "hello", 0, marker(5, 5), 5},
 		{"negative max behaves like zero", "hello", -3, marker(5, 5), 5},
+		{"empty string with negative max stays empty", "", -1, "", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

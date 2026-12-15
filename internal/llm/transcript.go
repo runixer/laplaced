@@ -26,21 +26,21 @@ func FlattenToolTranscript(
 	describeCalls func(calls []ToolCall) string,
 	resultText func(call ToolCall, content string) string,
 ) []Message {
-	calls := make(map[string]ToolCall)
+	var round []ToolCall // calls of the latest assistant tool round
+	next := 0            // position of the next result within that round
 	flat := make([]Message, 0, len(messages))
 	for _, m := range messages {
 		switch {
 		case m.Role == "assistant" && len(m.ToolCalls) > 0:
-			for _, tc := range m.ToolCalls {
-				calls[tc.ID] = tc
-			}
+			round, next = m.ToolCalls, 0
 			line := describeCalls(m.ToolCalls)
 			if content := strings.TrimSpace(stringContent(m.Content)); content != "" {
 				line = content + "\n" + line
 			}
 			flat = append(flat, Message{Role: "assistant", Content: line})
 		case m.Role == "tool":
-			text := resultText(calls[m.ToolCallID], stringContent(m.Content))
+			text := resultText(matchToolCall(round, m.ToolCallID, next), stringContent(m.Content))
+			next++
 			if last := len(flat) - 1; last >= 0 && flat[last].Role == "user" {
 				if prev, ok := flat[last].Content.(string); ok {
 					flat[last].Content = prev + "\n\n" + text
@@ -53,6 +53,27 @@ func FlattenToolTranscript(
 		}
 	}
 	return flat
+}
+
+// matchToolCall finds the call a tool result answers: by ID when exactly one
+// call in the round carries it, otherwise by position, since providers
+// sometimes send empty or repeated IDs within a parallel batch.
+func matchToolCall(round []ToolCall, id string, pos int) ToolCall {
+	var match ToolCall
+	n := 0
+	for _, tc := range round {
+		if tc.ID == id {
+			match = tc
+			n++
+		}
+	}
+	if n == 1 {
+		return match
+	}
+	if pos < len(round) {
+		return round[pos]
+	}
+	return ToolCall{}
 }
 
 // stringContent returns a plain-string message content, or "" for any other

@@ -41,15 +41,15 @@ func TruncateRunes(s string, max int, suffix string) string {
 // CSV exports and source files: the head carries headers and definitions,
 // the tail the most recent entries. Cuts fall on rune boundaries.
 func TruncateMiddle(s string, max int) (string, int) {
+	if max < 0 {
+		max = 0
+	}
 	if len(s) <= max {
 		return s, 0 // max runes always span at least max bytes
 	}
 	total := utf8.RuneCountInString(s)
 	if total <= max {
 		return s, 0
-	}
-	if max < 0 {
-		max = 0
 	}
 	head := max * 4 / 5
 	tailStart := total - (max - head) // rune index where the kept tail begins

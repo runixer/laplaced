@@ -74,6 +74,23 @@ func TestFlattenToolTranscript(t *testing.T) {
 			},
 		},
 		{
+			name: "empty or repeated ids fall back to call order",
+			input: []Message{
+				{Role: "assistant", ToolCalls: []ToolCall{call("", "search_history", "{}"), call("", "search_people", "{}")}},
+				{Role: "tool", ToolCallID: "", Content: "r1"},
+				{Role: "tool", ToolCallID: "", Content: "r2"},
+				{Role: "assistant", ToolCalls: []ToolCall{call("x", "internet_search", "{}"), call("x", "read_url", "{}")}},
+				{Role: "tool", ToolCallID: "x", Content: "r3"},
+				{Role: "tool", ToolCallID: "x", Content: "r4"},
+			},
+			want: []Message{
+				{Role: "assistant", Content: "Called: search_history({}); search_people({})"},
+				{Role: "user", Content: "Result of search_history:\nr1\n\nResult of search_people:\nr2"},
+				{Role: "assistant", Content: "Called: internet_search({}); read_url({})"},
+				{Role: "user", Content: "Result of internet_search:\nr3\n\nResult of read_url:\nr4"},
+			},
+		},
+		{
 			name: "result after a multimodal user message is not merged into it",
 			input: []Message{
 				{Role: "assistant", ToolCalls: []ToolCall{call("a", "generate_image", "{}")}},
