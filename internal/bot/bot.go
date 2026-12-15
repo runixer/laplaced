@@ -95,6 +95,7 @@ func NewBot(logger *slog.Logger, api telegram.BotAPI, cfg *config.Config, userRe
 
 	fileProcessor := files.NewProcessor(downloader, translator, cfg.Bot.Language, botLogger)
 	fileProcessor.SetMaxFileSize(cfg.Telegram.GetMaxDownloadBytes())
+	fileProcessor.SetMaxInlineTextChars(cfg.Artifacts.GetMaxInlineTextChars())
 	fileProcessor.SetMinVoiceDurationSec(cfg.Artifacts.MinVoiceDurationSeconds)
 	fileProcessor.SetImageInputFormat(cfg.LLM.ImageInputFormat)
 
@@ -153,10 +154,14 @@ func NewBot(logger *slog.Logger, api telegram.BotAPI, cfg *config.Config, userRe
 	b.messageGrouper = NewMessageGrouper(b, botLogger, turnWait, b.processMessageGroup)
 
 	// setCommands hits the live Telegram API; skip it for non-Telegram transports
-	// (the Time/Mattermost instance has no Telegram token).
+	// (the Time/Mattermost instance has no Telegram token). It only clears the
+	// command menu, so a failure is logged, not fatal: a self-hosted Bot API
+	// that is still connecting after a restart can time out on it for a long
+	// while, and a fatal error kept the whole bot, background jobs included,
+	// in a restart loop.
 	if cfg.Transport != transportMattermost {
 		if err := b.setCommands(); err != nil {
-			return nil, fmt.Errorf("failed to set bot commands: %w", err)
+			botLogger.Warn("failed to clear bot commands", "error", err)
 		}
 	}
 
@@ -278,12 +283,18 @@ func (b *Bot) SetFileProcessor(processor *files.Processor) {
 	b.fileProcessor = processor
 }
 
+// setCommandsTimeout bounds the startup setMyCommands call, which would
+// otherwise wait for the HTTP client's much longer timeout.
+const setCommandsTimeout = 10 * time.Second
+
 func (b *Bot) setCommands() error {
 	// Clear commands menu
 	req := telegram.SetMyCommandsRequest{
 		Commands: []telegram.BotCommand{},
 	}
-	return b.api.SetMyCommands(context.Background(), req)
+	ctx, cancel := context.WithTimeout(context.Background(), setCommandsTimeout)
+	defer cancel()
+	return b.api.SetMyCommands(ctx, req)
 }
 
 func (b *Bot) API() telegram.BotAPI {

@@ -3,6 +3,7 @@ package laplace
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -1030,17 +1031,33 @@ func TestExecute_MaxIterations_ForcesSynthesis(t *testing.T) {
 		), nil,
 	).Times(3)
 
-	// The synthesis turn keeps the tool declarations but forbids calling
-	// them (tool_choice=none) and ends with the synthesis instruction as a
-	// system message.
+	// The synthesis turn offers no tools and carries the tool rounds as plain
+	// dialogue: with native tool_calls / tool messages in the history Gemini
+	// keeps calling tools even under tool_choice "none". It ends with the
+	// synthesis instruction as a system message.
 	synthesisInstruction := translator.Get("en", "bot.tool_budget_synthesis")
+	callLine := translator.Get("en", "bot.tool_transcript_calls", `search_web({"query":"more"})`)
+	resultHeader := translator.Get("en", "bot.tool_transcript_result", "search_web")
 	mockORClient.On("CreateChatCompletion", mock.Anything, mock.MatchedBy(func(r llm.ChatCompletionRequest) bool {
-		if r.ToolChoice != "none" || len(r.Messages) == 0 {
+		if len(r.Tools) > 0 || r.ToolChoice != nil || len(r.Messages) == 0 {
 			return false
+		}
+		var calls, results int
+		for _, m := range r.Messages {
+			if m.Role == "tool" || len(m.ToolCalls) > 0 {
+				return false
+			}
+			s, _ := m.Content.(string)
+			if m.Role == "assistant" && strings.HasSuffix(s, callLine) {
+				calls++
+			}
+			if m.Role == "user" && strings.HasPrefix(s, resultHeader+"\n\nresults") {
+				results++
+			}
 		}
 		last := r.Messages[len(r.Messages)-1]
 		content, _ := last.Content.(string)
-		return last.Role == "system" && content == synthesisInstruction
+		return calls == 3 && results == 3 && last.Role == "system" && content == synthesisInstruction
 	})).Return(
 		makeChatResponse("Here is what I found so far.", WithTokens(30, 5, 35)), nil,
 	).Once()

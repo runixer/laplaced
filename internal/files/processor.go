@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/runixer/laplaced/internal/config"
 	"github.com/runixer/laplaced/internal/i18n"
 	"github.com/runixer/laplaced/internal/storage"
 	"github.com/runixer/laplaced/internal/telegram"
@@ -28,6 +29,9 @@ type Processor struct {
 	// maxFileSize caps one incoming file and the per-turn aggregate of all of
 	// them; see SetMaxFileSize.
 	maxFileSize int64
+	// maxInlineTextChars caps a text document inlined into the turn; see
+	// SetMaxInlineTextChars.
+	maxInlineTextChars int
 }
 
 // FileSaver is the interface for saving artifacts (to avoid circular dependency).
@@ -45,13 +49,24 @@ func NewProcessor(
 	logger *slog.Logger,
 ) *Processor {
 	return &Processor{
-		downloader:  downloader,
-		translator:  translator,
-		language:    language,
-		logger:      logger.With("component", "file_processor"),
-		maxRetries:  3,
-		retryDelay:  500 * time.Millisecond,
-		maxFileSize: DefaultMaxFileSize,
+		downloader:         downloader,
+		translator:         translator,
+		language:           language,
+		logger:             logger.With("component", "file_processor"),
+		maxRetries:         3,
+		retryDelay:         500 * time.Millisecond,
+		maxFileSize:        DefaultMaxFileSize,
+		maxInlineTextChars: config.DefaultMaxInlineTextChars,
+	}
+}
+
+// SetMaxInlineTextChars sets how many characters of a text document go into
+// the LLM request; longer documents keep their head and tail around a
+// truncation marker (the stored artifact stays complete). Non-positive keeps
+// config.DefaultMaxInlineTextChars.
+func (p *Processor) SetMaxInlineTextChars(n int) {
+	if n > 0 {
+		p.maxInlineTextChars = n
 	}
 }
 

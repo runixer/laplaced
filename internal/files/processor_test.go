@@ -6,12 +6,15 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/runixer/laplaced/internal/storage"
 
+	"github.com/runixer/laplaced/internal/config"
 	"github.com/runixer/laplaced/internal/i18n"
+	"github.com/runixer/laplaced/internal/llm"
 	"github.com/runixer/laplaced/internal/telegram"
 	"github.com/runixer/laplaced/internal/testutil"
 	"github.com/stretchr/testify/assert"
@@ -179,6 +182,46 @@ func TestProcessor_ProcessMessage_DocumentText(t *testing.T) {
 	assert.Equal(t, FileTypeDocument, files[0].FileType)
 	assert.Equal(t, "txt-222", files[0].FileID)
 	mockDownloader.AssertExpectations(t)
+}
+
+// TestProcessor_ProcessMessage_DocumentText_Truncated checks the inline text
+// budget: a document over the cap reaches the LLM as head + marker + tail,
+// and a processor nobody configured still applies the safe default.
+func TestProcessor_ProcessMessage_DocumentText_Truncated(t *testing.T) {
+	tests := []struct {
+		name    string
+		cap     int // 0 = leave the constructor default
+		content string
+		want    string
+	}{
+		{"configured cap", 10, "abcdefghij0123456789",
+			"big.txt:\n\nabcdefgh\n\n[... truncated: 10 of 20 characters omitted ...]\n\n89"},
+		{"under the cap unchanged", 100, "abcdefghij0123456789", "big.txt:\n\nabcdefghij0123456789"},
+		{"default cap without setter", 0, strings.Repeat("x", config.DefaultMaxInlineTextChars+5), ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockDownloader := new(testutil.MockFileDownloader)
+			logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+			processor := NewProcessor(mockDownloader, createTestTranslator(t), "en", logger)
+			processor.SetMaxInlineTextChars(tt.cap)
+			mockDownloader.On("DownloadFile", mock.Anything, "txt-1").Return([]byte(tt.content), nil)
+
+			got, err := processor.ProcessMessage(context.Background(), &telegram.Message{
+				Document: &telegram.Document{FileID: "txt-1", FileName: "big.txt", MimeType: "text/plain"},
+			}, "12345", "")
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			text := got[0].LLMParts[0].(llm.TextPart).Text
+			if tt.want != "" {
+				assert.Equal(t, tt.want, text)
+			} else {
+				assert.Contains(t, text, "[... truncated: 5 of ")
+				assert.Less(t, len(text), config.DefaultMaxInlineTextChars+200)
+			}
+			assert.Equal(t, int64(len(tt.content)), got[0].Size, "stored size stays the full file")
+		})
+	}
 }
 
 func TestProcessor_ProcessMessage_RetryOnFailure(t *testing.T) {
