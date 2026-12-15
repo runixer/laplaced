@@ -111,6 +111,7 @@ type LaplaceParams struct {
 	ReadURL      bool   // read_url tool exposed in cfg.Tools → emit the READ protocol section
 	WatchVideo   bool   // watch_video tool exposed in cfg.Tools → emit the WATCH protocol section
 	Projects     bool   // project cards active (cfg.ProjectsActive) → emit the PROJECTS protocol section
+	Calculate    bool   // calculate tool exposed in cfg.Tools → emit the CALCULATIONS protocol section
 }
 
 // ExtractorParams for extractor.system_prompt template.

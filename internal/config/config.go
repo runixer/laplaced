@@ -544,6 +544,47 @@ func (c *VideoWatcherConfig) ModelFor(chatModel string) string {
 	return chatModel
 }
 
+// CalculatorConfig bounds the calculate tool, which runs short
+// model-written Starlark programs in worker processes. Zero values fall
+// back to the calc package defaults.
+type CalculatorConfig struct {
+	// MaxCallsPerTurn caps calculate calls in one reply; further calls get
+	// an error telling the model to answer with what it has.
+	MaxCallsPerTurn int `yaml:"max_calls_per_turn" env:"LAPLACED_CALCULATOR_MAX_CALLS_PER_TURN"`
+	// Timeout bounds one program's wall time.
+	Timeout string `yaml:"timeout" env:"LAPLACED_CALCULATOR_TIMEOUT"`
+	// MaxMemoryMB is the hard memory limit of one worker process; a
+	// program that exceeds it ends only its worker.
+	MaxMemoryMB int `yaml:"max_memory_mb" env:"LAPLACED_CALCULATOR_MAX_MEMORY_MB"`
+	// MaxParallel caps concurrently running worker processes.
+	MaxParallel int `yaml:"max_parallel" env:"LAPLACED_CALCULATOR_MAX_PARALLEL"`
+}
+
+// minCalculatorMemoryMB is the smallest worker limit that still lets the
+// worker start: the binary's own data segment and runtime need ~25 MB
+// (several times that under the race detector).
+const minCalculatorMemoryMB = 128
+
+// GetMaxMemoryBytes returns the per-worker memory limit, defaulting to
+// 512 MB and never below 128 MB (a smaller limit would fail the startup
+// self-test and silently disable the tool).
+func (c *CalculatorConfig) GetMaxMemoryBytes() uint64 {
+	mb := c.MaxMemoryMB
+	switch {
+	case mb <= 0:
+		mb = 512
+	case mb < minCalculatorMemoryMB:
+		mb = minCalculatorMemoryMB
+	}
+	return uint64(mb) << 20
+}
+
+// GetTimeout returns the per-program timeout; zero (unset or invalid)
+// leaves the calc package default in place.
+func (c *CalculatorConfig) GetTimeout() time.Duration {
+	return parseDurationOr(c.Timeout, 0)
+}
+
 func parseDurationOr(raw string, fallback time.Duration) time.Duration {
 	if raw == "" {
 		return fallback
@@ -1201,6 +1242,7 @@ type Config struct {
 	Tools      []ToolConfig     `yaml:"tools"`
 	Fetcher    FetcherConfig    `yaml:"fetcher"`
 	Projects   ProjectsConfig   `yaml:"projects"`
+	Calculator CalculatorConfig `yaml:"calculator"`
 	Bot        BotConfig        `yaml:"bot"`
 	Database   struct {
 		// Driver selects the storage backend: "sqlite" (default) or "postgres".

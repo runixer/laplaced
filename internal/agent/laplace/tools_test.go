@@ -417,3 +417,53 @@ func TestSystemPrompt_WatchSectionTracksTool(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildTools_CalculateSchema(t *testing.T) {
+	for _, lang := range []string{"en", "ru"} {
+		t.Run(lang, func(t *testing.T) {
+			translator, err := i18n.NewTranslator(lang)
+			require.NoError(t, err)
+
+			cfg := &config.Config{Bot: config.BotConfig{Language: lang}, Tools: []config.ToolConfig{{Name: "calculate"}}}
+			tools := BuildTools(cfg, translator)
+			require.Len(t, tools, 1)
+			assert.Equal(t, "calculate", tools[0].Function.Name)
+			assert.Contains(t, tools[0].Function.Description, "Starlark")
+			assert.Contains(t, tools[0].Function.Description, "pow(x, y)")
+
+			params, ok := tools[0].Function.Parameters.(map[string]interface{})
+			require.True(t, ok)
+			props, ok := params["properties"].(map[string]interface{})
+			require.True(t, ok)
+			assert.Equal(t, []string{"code"}, params["required"])
+			code, ok := props["code"].(map[string]interface{})
+			require.True(t, ok, "code property missing")
+			assert.Equal(t, "string", code["type"])
+			desc, _ := code["description"].(string)
+			assert.NotEmpty(t, desc)
+			assert.NotContains(t, desc, "tools.calculate.")
+			assert.NotContains(t, props, "query")
+		})
+	}
+}
+
+// TestSystemPrompt_CalcSectionTracksTool checks the CALCULATIONS protocol
+// section appears only when calculate is exposed, in both languages.
+func TestSystemPrompt_CalcSectionTracksTool(t *testing.T) {
+	for _, lang := range []string{"en", "ru"} {
+		t.Run(lang, func(t *testing.T) {
+			translator, err := i18n.NewTranslator(lang)
+			require.NoError(t, err)
+			render := func(calc bool) string {
+				t.Helper()
+				p, err := translator.GetTemplate(lang, "bot.system_prompt", prompts.LaplaceParams{
+					Date: "2026-12-15", BotName: "Bot", Calculate: calc,
+				})
+				require.NoError(t, err)
+				return p
+			}
+			assert.Contains(t, render(true), "(calculate):")
+			assert.NotContains(t, render(false), "calculate")
+		})
+	}
+}

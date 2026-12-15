@@ -13,6 +13,7 @@ import (
 
 	"github.com/runixer/laplaced/internal/agentlog"
 	"github.com/runixer/laplaced/internal/artifactdelivery"
+	"github.com/runixer/laplaced/internal/calc"
 	"github.com/runixer/laplaced/internal/config"
 	"github.com/runixer/laplaced/internal/fetch"
 	"github.com/runixer/laplaced/internal/files"
@@ -51,6 +52,10 @@ type CallContext struct {
 	// ChatModel is the sender's resolved chat model (user overrides applied).
 	// watch_video watches with it unless agents.video_watcher.model is set.
 	ChatModel string
+	// Calc is the calculate session of this reply: variables computed by one
+	// calculate call stay available to the next, and the per-reply call
+	// budget is counted here. Nil means a fresh single-use session.
+	Calc *calc.Session
 }
 
 // Result is the richer return type of tool execution. Content is what gets
@@ -92,6 +97,10 @@ type ToolExecutor struct {
 	// fetcher backs the read_url tool (wired via SetFetcher when configured;
 	// nil → read_url returns a configuration message instead of erroring).
 	fetcher fetch.Fetcher
+
+	// calcRunner backs the calculate tool (wired via SetCalcRunner; nil →
+	// the tool reports the calculator as unavailable).
+	calcRunner *calc.Runner
 
 	// userRepo backs the privacy_mode tool (wired via SetUserRepository;
 	// nil → the tool returns a configuration error).
@@ -213,6 +222,11 @@ func (e *ToolExecutor) SetFetcher(f fetch.Fetcher) {
 	e.fetcher = f
 }
 
+// SetCalcRunner wires the calculator worker runner for the calculate tool.
+func (e *ToolExecutor) SetCalcRunner(r *calc.Runner) {
+	e.calcRunner = r
+}
+
 // ExecuteToolCall dispatches tool execution by name.
 // Returns a Result with Content (fed back to the LLM) and any generated
 // artifact IDs (for media-producing tools like generate_image).
@@ -307,6 +321,8 @@ func (e *ToolExecutor) ExecuteToolCall(ctx context.Context, cc CallContext, tool
 	case "manage_project":
 		e.logger.Info("Executing manage project tool", "tool", matchedTool.Name, "action", args["action"])
 		return e.performManageProject(ctx, cc, arguments)
+	case "calculate":
+		return e.performCalculate(ctx, cc, args)
 
 	case "watch_video":
 		e.logger.Info("Executing watch_video tool", "tool", matchedTool.Name, "url", args["url"], "rewatch", args["rewatch"])

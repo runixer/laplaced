@@ -401,6 +401,7 @@ tools:
   - name: "watch_video"
   - name: "manage_project"
     model: "memory"
+  - name: "calculate"
 
 # Project cards: structured state of the user's ongoing efforts (a sweater,
 # a renovation, a training plan, a treatment course). The chat model keeps
@@ -417,6 +418,17 @@ projects:
   max_card_chars: 4000       # rendered card size cap; writes beyond it are rejected
   stale_after: "720h"        # auto-pause active projects untouched for 30 days ("0" = never)
   archivist_updates: false   # reserved: background card updates from archived sessions
+
+# Calculator backing the calculate tool: short model-written Starlark
+# programs, each run in a short-lived worker process (this binary,
+# re-executed) with a hard memory limit and a kill deadline, so a runaway
+# program ends only its worker. Real programs (receipt splits, gauge math,
+# price tables) take milliseconds; a worker starts in ~10 ms.
+calculator:
+  max_calls_per_turn: 4   # later calls are told to answer with what they have
+  timeout: "3s"           # per program; the worker is killed shortly after
+  max_memory_mb: 512      # hard per-worker limit (Linux RLIMIT_DATA)
+  max_parallel: 4         # concurrent workers across all replies
 
 # Web-page fetcher backing the read_url tool. backend selects the
 # implementation — there is no automatic fallback between backends:

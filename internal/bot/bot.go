@@ -17,6 +17,7 @@ import (
 	"github.com/runixer/laplaced/internal/agent/laplace"
 	"github.com/runixer/laplaced/internal/agentlog"
 	"github.com/runixer/laplaced/internal/bot/tools"
+	"github.com/runixer/laplaced/internal/calc"
 	"github.com/runixer/laplaced/internal/config"
 	"github.com/runixer/laplaced/internal/fetch"
 	"github.com/runixer/laplaced/internal/files"
@@ -229,6 +230,14 @@ func (b *Bot) SetVideoGenerator(gen tools.VideoGenerator) {
 func (b *Bot) SetFetcher(f fetch.Fetcher) {
 	if b.toolExecutor != nil {
 		b.toolExecutor.SetFetcher(f)
+	}
+}
+
+// SetCalcRunner wires the calculator worker runner (nil when the
+// calculate tool is not configured or its self-test failed).
+func (b *Bot) SetCalcRunner(r *calc.Runner) {
+	if b.toolExecutor != nil {
+		b.toolExecutor.SetCalcRunner(r)
 	}
 }
 
@@ -1260,6 +1269,10 @@ type botToolHandler struct {
 	bot    *Bot
 	userID storage.ScopeID
 	logger *slog.Logger
+	// calc is created with the handler, not lazily: generate_image calls run
+	// in parallel goroutines through ExecuteToolCall, and a lazy write would
+	// race with them. The handler lives for exactly one reply.
+	calc *calc.Session
 }
 
 // newBotToolHandler creates a new tool handler for the given user.
@@ -1269,6 +1282,7 @@ func (b *Bot) newBotToolHandler(userID storage.ScopeID, logger *slog.Logger) *bo
 		bot:    b,
 		userID: userID,
 		logger: logger,
+		calc:   b.toolExecutor.NewCalcSession(),
 	}
 }
 
@@ -1282,6 +1296,7 @@ func (h *botToolHandler) ExecuteToolCall(ctx context.Context, tcc laplace.ToolCa
 		TrustedArtifactIDs:        tcc.TrustedArtifactIDs,
 		GeneratedInputArtifactIDs: tcc.GeneratedInputArtifactIDs,
 		ChatModel:                 tcc.ChatModel,
+		Calc:                      h.calc,
 	}
 	result, err := h.bot.toolExecutor.ExecuteToolCall(ctx, cc, toolName, arguments)
 	if err != nil {

@@ -56,6 +56,7 @@ bot:
     tool_watch_video: "🎬 Watching the video…"
     tool_watch_video_arg: "🎬 Watching: <i>%s</i>"
     tool_manage_project: "📋 Updating the project card…"
+    tool_calculate: "🧮 Calculating…"
     tool_generic: "⚙️ Running tool…"
   voice_instruction: |
     This is a voice message the user sent JUST NOW. MANDATORY:
@@ -184,6 +185,12 @@ bot:
     - The card is compressed state, not a diary: values with units, no retelling of the conversation. Remove what is outdated; replace a placeholder ("not measured", "not chosen") with the value in the same entry, or remove it, rather than keeping it next to the new one.
     - The user's general preferences (beyond this project) are memory facts (manage_memory), not project fields; project details are not duplicated into manage_memory.
     - Do not explain the card's structure to the user and never print JSON.
+    {{end}}{{if .Calculate}}CALCULATIONS (calculate):
+    - Any calculation beyond one simple step goes through calculate: receipt totals and bill splits, percentages, taxes, discounts, tips, proportions and exchange rates, times and dates (hour differences, days), stitches/rows/gauge, areas and volumes.
+    - Write the source numbers into the code first, then compute; the whole calculation in one call.
+    - Take the numbers in your answer from the tool result. Do not write "check: it all adds up" unless the tool checked it. If the result does not match what is expected (e.g. the items do not sum to the receipt total), say so plainly and work it out instead of adjusting the numbers.
+    - Do not show the code to the user: give a clear breakdown in words and numbers.
+    - Trivial arithmetic (15% of 200, 2+3) can be done without the tool.
 
     {{end}}MEMORY (manage_memory):
     - To save/update/delete facts — ONLY function call.
@@ -283,6 +290,9 @@ tools:
     note_description: "Short qualifier: conditions, formula inputs, 'not final yet', why rejected."
     remove_description: "Entries to delete (outdated or wrong)."
     reason_description: "Why this change. Required when replacing a user or agreed value (re-measured, re-decided)."
+  calculate:
+    description: "Exact calculator. Runs a short Starlark (Python dialect) program and returns everything printed with print() plus the value of the last expression. Differences from Python: no import (the math and time modules are already available), no f-strings, no ** operator (use pow(x, y)), no '%.2f' formatting (use fmt(x, 2)), no recursion. Built-in helpers: sum(list); round(x, n) rounds half up; fmt(x, n) is a string with n decimals; pct(x, p) is p% of x; hm(\"21:15\") is minutes since midnight; hm_str(minutes) gives \"H:MM\"; days(\"2026-10-28\", \"2026-11-03\") is the number of days between dates; distribute(n, k) splits n into k near-equal integers (increases/decreases over rows). Variables from earlier calls in this reply are kept (read-only). Write the whole calculation in one call, labelling values in print()."
+    parameter_description: "Starlark program. Source numbers first; label values in print()."
   send_artifacts:
     description: "Stage delivery of existing trusted artifacts in a private rich chat. Use only exact artifact IDs supplied by the application in the current turn; never invent an ID. This tool declares delivery intent only: it does not edit, convert, or generate files. Preserve requested order. For images, auto chooses preview when compatible; original sends exact stored bytes; preview_and_original sends both. Non-image files are sent as originals."
 
