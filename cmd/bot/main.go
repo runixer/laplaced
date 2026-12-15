@@ -24,6 +24,7 @@ import (
 	"github.com/runixer/laplaced/internal/app"
 	"github.com/runixer/laplaced/internal/bot"
 	botTools "github.com/runixer/laplaced/internal/bot/tools"
+	"github.com/runixer/laplaced/internal/calc"
 	"github.com/runixer/laplaced/internal/config"
 	"github.com/runixer/laplaced/internal/fetch"
 	"github.com/runixer/laplaced/internal/i18n"
@@ -171,6 +172,9 @@ func logTimeFormat(groups []string, a slog.Attr) slog.Attr {
 }
 
 func main() {
+	// Must come first: the calculate tool re-executes this binary as its
+	// sandboxed worker, and a worker must not start the bot.
+	calc.RunWorkerIfRequested()
 	os.Exit(run())
 }
 
@@ -358,6 +362,10 @@ func run() int {
 	// backend, firecrawl without an API key) the tool must be dropped from the
 	// config here — otherwise the model keeps being steered toward a tool that
 	// always fails and is told not to fall back to internet_search.
+	// Same rule for calculate: its worker self-test runs here, and a failure
+	// drops the tool before the schema and prompt are built.
+	calcRunner := botTools.StartCalcRunner(context.Background(), cfg, logger)
+
 	var fetcher fetch.Fetcher
 	if cfg.ToolConfigured("read_url") {
 		f, fErr := fetch.New(&cfg.Fetcher, logger)
@@ -449,6 +457,7 @@ func run() int {
 	if fetcher != nil {
 		b.SetFetcher(fetcher)
 	}
+	b.SetCalcRunner(calcRunner)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()

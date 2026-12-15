@@ -262,6 +262,7 @@ sequenceDiagram
 | `generate_image` | Генерация/редактирование изображений (v0.8.0; см. [image-generation.md](./image-generation.md)) |
 | `generate_video` | Генерация коротких роликов (см. [video-generation.md](./video-generation.md)) |
 | `watch_video` | Просмотр YouTube-ролика, конспект сохраняется артефактом (см. [video-watching.md](./video-watching.md)) |
+| `calculate` | Точный расчёт: короткая программа на Starlark в песочнице (см. [calculator.md](./calculator.md)) |
 | `send_artifacts` | Декларативная отправка user-owned артефактов из trusted inventory; private rich V1 |
 
 Вызовы `generate_image` и `generate_video` выполняются **параллельно** (у каждого

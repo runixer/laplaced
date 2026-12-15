@@ -112,6 +112,7 @@ type Agent interface {
 - **ImageGenerator** (`agent/imagegen/`): Backs the `generate_image` tool — text-to-image, editing attached/remembered photos, with typed failure classification
 - **VideoGenerator** (`agent/videogen/`): Backs the `generate_video` tool — async submit/poll/download of short clips, delivered as native Telegram videos
 - **watch_video tool** (`bot/tools/watch_video.go`, not an agent package): Watches a YouTube link with the sender's chat model and saves the notes as a text artifact for follow-ups
+- **calculate tool** (`bot/tools/calculate.go` + `internal/calc`, no LLM): Runs short model-written Starlark programs in a re-executed worker process (memory rlimit + kill deadline); every binary that wires it must call `calc.RunWorkerIfRequested()` first in `main`. Variables persist across calls within one reply
 
 **Agent Wiring (in `cmd/bot/main.go`):**
 ```go
@@ -702,6 +703,6 @@ Further architecture docs in `docs/architecture/` (not auto-loaded — read on d
 `transports.md` (Telegram/Mattermost abstraction, ScopeID, SSO), `database-backends.md`
 (SQLite/Postgres dialect layer), `observability.md` (OpenTelemetry + Prometheus),
 `streaming.md` (progressive replies), `image-generation.md` (`generate_image`),
-`video-generation.md` (`generate_video`), `video-watching.md` (`watch_video`, YouTube), `projects.md` (project cards, `manage_project`), `telegram-local-bot-api.md` (self-hosted Bot API, big files),
+`video-generation.md` (`generate_video`), `video-watching.md` (`watch_video`, YouTube), `projects.md` (project cards, `manage_project`), `calculator.md` (`calculate`, Starlark sandbox), `telegram-local-bot-api.md` (self-hosted Bot API, big files),
 `reactor.md` (emoji reactions), `topics.md`, `people-graph.md`, `embedding-storage.md`,
 `graceful-shutdown.md`, `telegram-html-rendering.md`, `vault-secrets.md`.

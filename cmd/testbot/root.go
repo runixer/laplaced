@@ -20,6 +20,7 @@ import (
 	"github.com/runixer/laplaced/internal/agent/videogen"
 	"github.com/runixer/laplaced/internal/app"
 	"github.com/runixer/laplaced/internal/bot"
+	"github.com/runixer/laplaced/internal/bot/tools"
 	"github.com/runixer/laplaced/internal/config"
 	"github.com/runixer/laplaced/internal/fetch"
 	"github.com/runixer/laplaced/internal/i18n"
@@ -330,6 +331,8 @@ func setupTestBot(cfg *config.Config, logger *slog.Logger, dbPath string, dbChan
 	// cfg.Tools at agent construction, so an unavailable fetcher must drop
 	// the tool from the config first. The search-policy eval counts fetcher
 	// agent_logs, so testbot must exercise the same wiring as production.
+	calcRunner := tools.StartCalcRunner(context.Background(), tb.cfg, tb.logger)
+
 	var fetcher fetch.Fetcher
 	if tb.cfg.ToolConfigured("read_url") {
 		f, fErr := fetch.New(&tb.cfg.Fetcher, tb.logger)
@@ -403,6 +406,7 @@ func setupTestBot(cfg *config.Config, logger *slog.Logger, dbPath string, dbChan
 	if fetcher != nil {
 		tb.bot.SetFetcher(fetcher)
 	}
+	tb.bot.SetCalcRunner(calcRunner)
 
 	// v0.7.0: run embedding migration in the same order as production
 	// (before vectors are loaded), but skip background loops — they

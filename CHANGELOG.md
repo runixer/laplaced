@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The bot can watch YouTube videos (including Shorts and link-only videos) and remembers what was in them for follow-up questions.
 - Project cards: for long-running efforts (a garment, a renovation, a treatment course) the bot keeps a card with the agreed numbers, decisions and progress, uses it instead of old screenshots or guesses, and shows the cards on a new dashboard page (`projects.enabled`, on by default).
+- The bot now does arithmetic (receipt splits, tips, percentages, times and dates, knitting counts) with an exact built-in calculator instead of in its head (`calculate` tool, configured under `calculator`).
 
 ## [0.12.1] - 2026-11-05
 

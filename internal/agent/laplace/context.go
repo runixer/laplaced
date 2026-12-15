@@ -260,6 +260,7 @@ func (l *Laplace) loadContextData(
 		ReadURL:    l.cfg.ToolConfigured("read_url"),
 		WatchVideo: l.cfg.ToolConfigured("watch_video"),
 		Projects:   l.cfg.ProjectsActive(),
+		Calculate:  l.cfg.ToolConfigured("calculate"),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to build system prompt: %w", err)
