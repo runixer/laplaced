@@ -132,6 +132,12 @@ func (a *Agent) Generate(ctx context.Context, req Request) (resp *Response, err 
 	if req.Audio != nil {
 		audio = *req.Audio
 	}
+	// A model that always generates sound rejects generate_audio=false
+	// outright, so a silent clip cannot be requested from it.
+	audioForced := a.cfg.AudioAlwaysOn && !audio
+	if a.cfg.AudioAlwaysOn {
+		audio = true
+	}
 	timeout := a.cfg.GetTimeout()
 
 	ctx, span := otel.Tracer("github.com/runixer/laplaced/internal/agent/videogen").Start(
@@ -143,6 +149,7 @@ func (a *Agent) Generate(ctx context.Context, req Request) (resp *Response, err 
 			attribute.Int("videogen.duration", duration),
 			attribute.String("videogen.resolution", a.cfg.Resolution),
 			attribute.Bool("videogen.audio", audio),
+			attribute.Bool("videogen.audio_forced", audioForced),
 			attribute.Bool("videogen.first_frame", req.FirstFrame != nil),
 			attribute.Bool("videogen.last_frame", req.LastFrame != nil),
 			attribute.Float64("videogen.timeout_seconds", timeout.Seconds()),

@@ -246,7 +246,7 @@ func buildImageGenerationSchema(cfg *config.ImageGeneratorConfig) map[string]int
 // aspect_ratio and duration enums come from VideoGeneratorConfig so the model
 // only sees values the configured upstream model accepts.
 func buildVideoGenerationSchema(cfg *config.VideoGeneratorConfig) map[string]interface{} {
-	return map[string]interface{}{
+	schema := map[string]interface{}{
 		"type": "object",
 		"properties": map[string]interface{}{
 			"prompt": map[string]interface{}{
@@ -277,6 +277,16 @@ func buildVideoGenerationSchema(cfg *config.VideoGeneratorConfig) map[string]int
 		},
 		"required": []string{"prompt"},
 	}
+	if cfg.AudioAlwaysOn {
+		// The model cannot make a silent clip, so don't offer one: the chat
+		// model would otherwise promise silence and deliver a soundtrack.
+		props := schema["properties"].(map[string]interface{})
+		delete(props, "audio")
+		prompt := props["prompt"].(map[string]interface{})
+		prompt["description"] = prompt["description"].(string) +
+			" Every clip comes with a soundtrack; a silent clip is not possible, so tell the user if they ask for one."
+	}
+	return schema
 }
 
 // buildSendArtifactsTool returns the private-rich-only declarative artifact
