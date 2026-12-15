@@ -70,6 +70,24 @@ func BuildTools(cfg *config.Config, translator *i18n.Translator) []llm.Tool {
 				},
 				"required": []string{"url"},
 			}
+		case "calculate":
+			paramDesc := toolCfg.ParameterDescription
+			if paramDesc == "" {
+				paramDesc = translator.Get(lang, "tools.calculate.parameter_description")
+			}
+			if paramDesc == "" {
+				paramDesc = "Starlark program."
+			}
+			parameters = map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"code": map[string]interface{}{
+						"type":        "string",
+						"description": paramDesc,
+					},
+				},
+				"required": []string{"code"},
+			}
 		case "watch_video":
 			parameters = buildWatchVideoSchema(lang, translator, toolCfg.ParameterDescription)
 		case "manage_project":
