@@ -308,28 +308,32 @@ agents:
 
   # Video generator - short clips via the asynchronous /videos endpoint
   # (submit → poll → download), backing the generate_video tool. The call
-  # blocks the turn while the job runs (~75s for 6s at 720p). Text-to-video,
+  # blocks the turn while the job runs (~45s for 6s at 720p). Text-to-video,
   # or image-to-video with an input photo as the first frame (optionally a
   # second one as the last frame).
   #
-  # google/veo-3.1-lite — verified on real requests: speaks Russian verbatim,
-  # ~$0.05/s at 720p with audio (~$0.30 per 6s clip). Veo accepts only 16:9
-  # and 9:16 and letterboxes inputs of other shapes, so input frames are
-  # center-cropped to the requested ratio before upload.
-  # Alternative: "google/veo-3.1-fast" — same quality on our cases, ~90s,
-  # twice the price, also offers resolution "4K".
+  # Google's video models accept only 16:9 and 9:16 and letterbox inputs of
+  # other shapes, so input frames are center-cropped to the requested ratio
+  # before upload.
+  # Ruled out (2026-12): seedance-2.5-flash refuses first frames that look like
+  # a real person; happywan takes 4-6 minutes per clip.
   # model: "" disables the tool.
   video_generator:
     name: "VideoGenerator"
-    model: "google/veo-3.1-lite"
-    timeout: "5m"                  # whole job incl. queueing; typical 60-120s
+    # Gemini Omni 1.2 Flash: first on the public text- and image-to-video arenas
+    # (Dec 2026), keeps on-screen text and numbers stable, speaks Russian
+    # verbatim; ~45s per 6s clip, $0.07/s at 720p with audio.
+    # Alternative: "google/veo-3.1-lite" ($0.05/s, set audio_always_on: false).
+    model: "google/gemini-omni-1.2-flash"
+    timeout: "5m"                  # whole job incl. queueing; typical 40-70s
     poll_interval: "5s"
-    resolution: "720p"             # veo-3.1-lite: 720p / 1080p
+    resolution: "720p"             # omni: 360p / 720p / 1080p / 4K
     default_aspect_ratio: "9:16"
     default_duration: 6
     supported_aspect_ratios: ["9:16", "16:9"]
     supported_durations: [4, 6, 8]
     generate_audio: true           # speech/ambience by default; the tool call can turn it off
+    audio_always_on: true          # omni always adds sound and rejects generate_audio=false
     max_concurrent: 2
 
   # Video watcher - backs the watch_video tool: a YouTube link goes to a
@@ -396,7 +400,7 @@ tools:
   - name: "generate_image"
     model: "openai/gpt-image-2.6-sunburst"
   - name: "generate_video"
-    model: "google/veo-3.1-lite"
+    model: "google/gemini-omni-1.2-flash"
   - name: "read_url"
   - name: "watch_video"
   - name: "manage_project"

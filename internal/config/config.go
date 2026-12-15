@@ -499,6 +499,9 @@ type VideoGeneratorConfig struct {
 	// GenerateAudio is the default for the soundtrack (speech, ambience);
 	// the tool call may override it per request.
 	GenerateAudio bool `yaml:"generate_audio" env:"LAPLACED_VIDEO_GENERATOR_GENERATE_AUDIO"`
+	// AudioAlwaysOn marks models that always produce a soundtrack and reject
+	// generate_audio=false (Gemini Omni): every request then asks for audio.
+	AudioAlwaysOn bool `yaml:"audio_always_on" env:"LAPLACED_VIDEO_GENERATOR_AUDIO_ALWAYS_ON"`
 	// MaxConcurrent bounds parallel generate_video calls in one turn.
 	MaxConcurrent int `yaml:"max_concurrent" env:"LAPLACED_VIDEO_GENERATOR_MAX_CONCURRENT"`
 }

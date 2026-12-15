@@ -95,6 +95,34 @@ func TestGenerate_RequestOverridesAndFrames(t *testing.T) {
 	m.AssertNotCalled(t, "GetVideo", mock.Anything, mock.Anything)
 }
 
+func TestGenerate_AudioAlwaysOn(t *testing.T) {
+	tests := []struct {
+		name      string
+		alwaysOn  bool
+		reqAudio  *bool
+		wantAudio bool
+	}{
+		{"silent request honoured when the model allows it", false, testutil.Ptr(false), false},
+		{"silent request forced to audio when the model always has sound", true, testutil.Ptr(false), true},
+		{"default audio stays on", true, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := new(testutil.MockLLMClient)
+			m.On("SubmitVideo", mock.Anything, mock.MatchedBy(func(r llm.VideoGenerationRequest) bool {
+				return r.GenerateAudio != nil && *r.GenerateAudio == tt.wantAudio
+			})).Return(llm.VideoJob{ID: "j", Status: llm.VideoStatusCompleted}, nil)
+			m.On("GetVideoContent", mock.Anything, "j", 0).Return(mp4Bytes, nil)
+
+			cfg := testCfg()
+			cfg.AudioAlwaysOn = tt.alwaysOn
+			_, err := New(m, cfg, testutil.TestLogger()).Generate(context.Background(), Request{Prompt: "x", Audio: tt.reqAudio})
+			require.NoError(t, err)
+			m.AssertExpectations(t)
+		})
+	}
+}
+
 func TestGenerate_Failures(t *testing.T) {
 	tests := []struct {
 		name     string

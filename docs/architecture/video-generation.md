@@ -74,7 +74,7 @@ Veo принимает только 16:9 и 9:16, а кадр другой фо�
 ```yaml
 agents:
   video_generator:
-    model: "google/veo-3.1-lite"   # "" → инструмент выключен
+    model: "google/gemini-omni-1.2-flash"   # "" → инструмент выключен
     timeout: "5m"
     poll_interval: "5s"
     resolution: "720p"
@@ -83,12 +83,24 @@ agents:
     supported_aspect_ratios: ["9:16", "16:9"]
     supported_durations: [4, 6, 8]
     generate_audio: true
+    audio_always_on: true   # the model rejects generate_audio=false
     max_concurrent: 2
 tools:
   - name: "generate_video"
 ```
 
-Модель выбрана сравнением на реальных сценариях: `veo-3.1-lite` дословно
+**Since 2026-12 the default is `gemini-omni-1.2-flash`.** It ranks first on the
+public text-to-video and image-to-video arenas, where `veo-3.1-lite` sits near the
+bottom. In a side-by-side on the bot's own scenarios both spoke Russian lines
+verbatim, but Omni kept a numbered grid's numbers fixed where Veo morphed them,
+and finished in ~45 s instead of ~60 s. It costs ~$0.42 per 6 s at 720p against
+Veo's $0.30. Omni always adds a soundtrack and answers `generate_audio: false` with
+HTTP 400, so `audio_always_on: true` makes every request ask for audio and marks
+a silent request with the span attribute `videogen.audio_forced`. Seedance 2.5
+Flash refuses first frames that look like a real person, and HappyWan takes 4–6
+minutes per clip, over the 5-minute job timeout.
+
+Earlier choice: `veo-3.1-lite` дословно
 произносит русские реплики, ~75 с и ~$0.30 за 6 с в 720p. `veo-3.1-fast` даёт то
 же качество вдвое дороже. Kling, Wan и Seedance на русской речи заметно хуже или
 игнорируют `generate_audio`. Если в промпте упомянуть Reels или смартфон, Veo
