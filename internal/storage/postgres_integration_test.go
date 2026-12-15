@@ -48,6 +48,7 @@ func openTestPG(t *testing.T) *Store {
 		"users", "history", "stats", "rag_logs", "topics", "memory_bank",
 		"structured_facts", "fact_history", "reranker_logs", "agent_logs",
 		"people", "artifacts", "scopes", "identities", "principals", "channels",
+		"project_events", "project_entries", "projects",
 	} {
 		if _, err := db.Exec("DROP TABLE IF EXISTS " + tbl + " CASCADE"); err != nil {
 			t.Fatalf("drop %s: %v", tbl, err)
@@ -548,5 +549,66 @@ func TestPostgresArtifactOriginalNamePrefix(t *testing.T) {
 	}
 	if total != 2 || len(got) != 2 || got[0].ID != rewatch || got[1].ID != full {
 		t.Fatalf("want [%d %d] total 2, got %d rows total %d: %+v", rewatch, full, len(got), total, got)
+	}
+}
+
+// TestPostgresProjectCards round-trips project cards on Postgres: RETURNING
+// ids, the prev_value upsert, the optimistic lock, scoping and reset.
+func TestPostgresProjectCards(t *testing.T) {
+	store := openTestPG(t)
+	ctx := context.Background()
+	s1 := PassthroughScopeID("mattermost", "project-one")
+	s2 := PassthroughScopeID("mattermost", "project-two")
+
+	id, err := store.CreateProject(ctx, Project{UserID: s1, Title: "Garden shed", Summary: "foundation"},
+		[]ProjectEntry{{Section: "plan", Label: "size", Value: "3x4 m", Source: SourceUser}},
+		[]ProjectEvent{{Op: ProjectOpCreate}})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	v, err := store.ApplyProjectChange(ctx, ProjectChange{ProjectID: id, UserID: s1, ExpectedVersion: 1,
+		Upserts: []ProjectEntry{{Section: "plan", Label: "size", Value: "3x5 m", Source: SourceUser}},
+		Events:  []ProjectEvent{{Op: ProjectOpSet, Section: "plan", Label: "size", Reason: "bigger"}}})
+	if err != nil || v != 2 {
+		t.Fatalf("ApplyProjectChange: v=%d err=%v", v, err)
+	}
+	if _, err := store.ApplyProjectChange(ctx, ProjectChange{ProjectID: id, UserID: s1, ExpectedVersion: 1}); err != ErrProjectVersionConflict {
+		t.Fatalf("stale version: want conflict, got %v", err)
+	}
+	entries, err := store.GetProjectEntries(ctx, s1, id)
+	if err != nil || len(entries) != 1 || entries[0].Value != "3x5 m" || entries[0].PrevValue == nil || *entries[0].PrevValue != "3x4 m" {
+		t.Fatalf("entries after update: %+v err=%v", entries, err)
+	}
+	status := ProjectCompleted
+	if _, err := store.ApplyProjectChange(ctx, ProjectChange{ProjectID: id, UserID: s1, ExpectedVersion: 2, Status: &status}); err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	p, err := store.GetProject(ctx, s1, id)
+	if err != nil || p.ClosedAt == nil || p.Version != 3 {
+		t.Fatalf("closed project: %+v err=%v", p, err)
+	}
+	if err := store.TouchProjects(ctx, s1, []int64{id}, time.Now()); err != nil {
+		t.Fatalf("TouchProjects: %v", err)
+	}
+
+	// Scoping: s2 sees nothing and cannot write.
+	if _, err := store.GetProject(ctx, s2, id); err != ErrProjectNotFound {
+		t.Fatalf("GetProject(s2) leaked: %v", err)
+	}
+	if list, _ := store.ListProjects(ctx, s2); len(list) != 0 {
+		t.Fatalf("ListProjects(s2) leaked: %+v", list)
+	}
+	if _, err := store.ApplyProjectChange(ctx, ProjectChange{ProjectID: id, UserID: s2, ExpectedVersion: 3}); err != ErrProjectNotFound {
+		t.Fatalf("ApplyProjectChange(s2): want not found, got %v", err)
+	}
+	if events, err := store.GetProjectEvents(ctx, s1, id, 10); err != nil || len(events) != 2 {
+		t.Fatalf("events: %+v err=%v", events, err)
+	}
+
+	if err := store.ResetUserData(s1); err != nil {
+		t.Fatalf("ResetUserData: %v", err)
+	}
+	if list, _ := store.ListProjects(ctx, s1); len(list) != 0 {
+		t.Fatalf("projects survived reset: %+v", list)
 	}
 }

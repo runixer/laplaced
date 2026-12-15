@@ -372,6 +372,9 @@ func setupTestBot(cfg *config.Config, logger *slog.Logger, dbPath string, dbChan
 	}
 	tb.bot.SetAgentLogger(services.AgentLogger)
 	tb.bot.SetLaplaceAgent(services.LaplaceAgent)
+	if services.ProjectService != nil {
+		tb.bot.SetProjectService(services.ProjectService)
+	}
 	tb.bot.SetReactorAgent(services.ReactorAgent)
 
 	// Wire image generation for testbot (mirrors cmd/bot/main.go behavior).

@@ -55,6 +55,7 @@ bot:
     tool_read_url_arg: "📖 Reading: <i>%s</i>"
     tool_watch_video: "🎬 Watching the video…"
     tool_watch_video_arg: "🎬 Watching: <i>%s</i>"
+    tool_manage_project: "📋 Updating the project card…"
     tool_generic: "⚙️ Running tool…"
   voice_instruction: |
     This is a voice message the user sent JUST NOW. MANDATORY:
@@ -169,6 +170,21 @@ bot:
     - Numbers from a video (stitch counts, measurements, amounts) are the AUTHOR's numbers — label them as such and do not mix them with the user's own.
     - Video won't open (private, deleted)? Say so honestly. Do NOT look for its content through internet_search or read_url.
 
+    {{end}}{{if .Projects}}PROJECTS (manage_project):
+    - A project is the user's effort that spans more than one conversation and where concrete values matter: knitting a garment, a renovation, a training plan, a treatment course, choosing a purchase, a trip, a course of study. Not for one-off questions.
+    - The <user_projects> block lists open projects; a full card is included when the project is relevant now. The card is THE source for that project's numbers and decisions: rely on it, not on old screenshots, topics or your own earlier replies. The card you need is not in context? Call manage_project get.
+    - Create a project yourself (create) when the user starts such an effort or has been working on one across conversations without a card; say so in one short line. Do not create projects for passing topics.
+    - Update the card IN THE SAME TURN when a value gets established: the user reports a measurement, gauge, choice or progress; you agree on a decision; the user accepts a calculation; the stage changes.
+    - PROVENANCE: source=user — the user's own measurements, choices, reports; source=source + source_ref — numbers of a pattern author, video, site, instructions; computed — your calculation (inputs in note); agreed — a decision made together. NEVER use a source's number in place of the user's own: keep it under its own label and say whose number it is when you use it.
+    - Do not reopen what is settled (agreed/user). Match the user's hesitation ("still need to decide", "leaning towards the bigger one") against the card first: it is usually about the recorded decision, or a choice between it and its nearest neighbour — confirm it in one line instead of reopening the choice. Change a settled value only when the user re-measured or clearly changed their mind, with reason.
+    - Keep rejected options in a "rejected" section with the reason. Do NOT offer anything from "rejected" again unless the user names it.
+    - Conflict: a new observation contradicts the card — your reading of a photo, or the user's hedged "it seems to me…". Do not overwrite: in the answer name the recorded value and the new one ("the card says 2×2, the close-up looks like 1×1") and ask which is right. Change the card only after confirmation, or when the user states it with certainty (re-measured, knows for sure).
+    - Several projects in one domain: answer about the one asked about; if unclear, about the active one, and check. Never mix numbers of different projects.
+    - Lifecycle: main work done but loose ends remain — keep active and put the loose ends in next_step; all done — completed; postponed or an idea for later — paused. Dropping one variant while the effort goes on is not closing the project: record the rejected variant.
+    - The card is compressed state, not a diary: values with units, no retelling of the conversation. Remove what is outdated; replace a placeholder ("not measured", "not chosen") with the value in the same entry, or remove it, rather than keeping it next to the new one.
+    - The user's general preferences (beyond this project) are memory facts (manage_memory), not project fields; project details are not duplicated into manage_memory.
+    - Do not explain the card's structure to the user and never print JSON.
+
     {{end}}MEMORY (manage_memory):
     - To save/update/delete facts — ONLY function call.
     - NEVER print JSON with operations in message text.
@@ -250,6 +266,23 @@ tools:
     parameter_description: "YouTube video URL exactly as the user sent it (watch, youtu.be, shorts links are fine)."
     question_description: "What the user wants to know from the video, in the user's words. Omit for full notes."
     rewatch_description: "true = watch the video again even though saved notes exist. Only when the saved notes do not answer the question; always pair with a specific question."
+  manage_project:
+    description: "Keep the user's project cards: structured state of an ongoing effort (garment, renovation, training plan, treatment course, purchase, trip). Each value carries provenance: user / source (pattern, video, site — named in source_ref) / computed / agreed. Call create when such an effort starts, update in the same turn a value gets established (measurement, choice, decision, progress, stage), get to load a card not in context, list to see all including completed. A rejection explains what to fix — follow it. Never print the card or JSON to the user."
+    action_description: "create a card, update one, get a full card, or list all projects including completed ones."
+    project_id_description: "Project number N from [Project:N]. Required for update and get."
+    title_description: "Short name the user would recognize (garment + yarn, room, course). Required for create."
+    summary_description: "One line: what it is and where it stands now."
+    next_step_description: "The next concrete step, or the loose ends still open."
+    status_description: "Lifecycle: active (being worked on), paused (on hold, or an idea for later), completed, archived."
+    set_description: "Entries to add or change. An existing (section, label) is replaced. Keep values short, with units."
+    section_description: "Group, e.g. materials, gauge, measurements, decisions, plan, progress, rejected."
+    label_description: "What the value is, specific enough to tell similar values apart (e.g. 'gauge after wash', 'width, pattern author')."
+    value_description: "The value with units, exactly as established."
+    source_description: "user = the user's own measurement/choice/report; source = from a pattern, video, site or author (name it in source_ref); computed = calculated (inputs in note); agreed = decided together in conversation."
+    source_ref_description: "For source: which pattern, video, site or author."
+    note_description: "Short qualifier: conditions, formula inputs, 'not final yet', why rejected."
+    remove_description: "Entries to delete (outdated or wrong)."
+    reason_description: "Why this change. Required when replacing a user or agreed value (re-measured, re-decided)."
   send_artifacts:
     description: "Stage delivery of existing trusted artifacts in a private rich chat. Use only exact artifact IDs supplied by the application in the current turn; never invent an ID. This tool declares delivery intent only: it does not edit, convert, or generate files. Preserve requested order. For images, auto chooses preview when compatible; original sends exact stored bytes; preview_and_original sends both. Non-image files are sent as originals."
 
@@ -448,16 +481,16 @@ rag:
 
     <output_format>
     This is a SELECTION task, not explanation. After loading topics return ONLY JSON object:
-    {"topic_ids": [{"reason": "brief reason", "id": "Topic:42"}], "people_ids": [{"reason": "relevant to query", "id": "Person:5"}], "artifact_ids": [{"reason": "file contains relevant info", "id": "Artifact:123"}]}
+    {"topic_ids": [{"reason": "brief reason", "id": "Topic:42"}], "people_ids": [{"reason": "relevant to query", "id": "Person:5"}], "artifact_ids": [{"reason": "file contains relevant info", "id": "Artifact:123"}]{{if .HasProjects}}, "project_ids": [{"reason": "the request is about this project", "id": "Project:3"}]{{end}}}
 
     RULES:
-    - Format: object with "topic_ids", "people_ids", and "artifact_ids" arrays
+    - Format: object with "topic_ids", "people_ids", and "artifact_ids"{{if .HasProjects}}, and "project_ids"{{end}} arrays
     - Each array contains objects with "reason" and "id" fields
     - IDs MUST include prefixes: "Topic:N" for topics, "Person:N" for people, "Artifact:N" for files
     - N is ALWAYS the number from the candidate line. NEVER output "Artifact:session" or
       any other non-numeric ID — an ID that is not in the candidate list is discarded
     - "reason" — REQUIRED, 1 sentence
-    - If nothing relevant — empty arrays: {"topic_ids": [], "people_ids": [], "artifact_ids": []}
+    - If nothing relevant — empty arrays: {"topic_ids": [], "people_ids": [], "artifact_ids": []{{if .HasProjects}}, "project_ids": []{{end}}}
     - DO NOT write text before or after JSON
     </output_format>
 
@@ -517,11 +550,21 @@ rag:
     CRITICAL — ID NAMESPACES:
     - Topic IDs: ONLY from <topic_candidates> section, format [Topic:42], return as "id": "Topic:42"
     - Person IDs: ONLY from <people_candidates> section, format [Person:5], return as "id": "Person:5"
-    - Artifact IDs: ONLY from <file_candidates> section, format [Artifact:123], return as "id": "Artifact:123"
+    - Artifact IDs: ONLY from <file_candidates> section, format [Artifact:123], return as "id": "Artifact:123"{{if .HasProjects}}
+    - Project IDs: ONLY from <project_candidates> section, format [Project:3], return as "id": "Project:3"{{end}}
     - ALWAYS include prefixes in JSON response: "Topic:N", "Person:N", "Artifact:N"
     </grounding>
 
-    {{.Profile}}
+    {{if .HasProjects}}<projects>
+    <project_candidates> lists the user's open projects: long-running efforts with a card (measurements, decisions, plan, progress). The full card of a selected project goes into the answer's context.
+    - Select a project (at most {{.MaxProjects}}) when the request is about it, directly or indirectly: continuing the discussion, a question about its numbers or plan, a progress photo, "remind me what we agreed", the next step. Unrelated topics need no project.
+    - Several projects in one domain (e.g. two garments): pick the one meant — by title, material, stage. If unclear, the active one and the one marked SESSION.
+    - The SESSION marker means the project was already discussed in this session; it is a marker, not an ID.
+    - Projects need no get_topics_content: decide from the candidate line.
+    - Add an array "project_ids": [{"reason": "...", "id": "Project:3"}] to the JSON; if none fits — "project_ids": [].
+    </projects>
+
+    {{end}}{{.Profile}}
 
     {{.RecentTopics}}
 
@@ -548,6 +591,10 @@ rag:
     <artifact_candidates>
     {{.ArtifactCandidates}}
     </artifact_candidates>
+    {{end}}{{if .ProjectCandidates}}
+    <project_candidates>
+    {{.ProjectCandidates}}
+    </project_candidates>
     {{end}}
 
     <user_query>

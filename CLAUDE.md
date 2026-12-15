@@ -52,6 +52,7 @@ internal/
   storage/               # SQLite repository layer (pure Go, no CGO)
   rag/                   # Vector search, topic/artifact retrieval, context building
   memory/                # Facts extraction, topic processing, long-term memory
+  projects/              # Project cards: manage_project operations, guards, rendering
   llm/                   # LLM client (OpenAI-compatible API: OpenRouter, litellm, vLLM)
   telegram/              # Telegram API client wrapper
   testutil/              # Centralized test mocks, fixtures, and helpers
@@ -701,6 +702,6 @@ Further architecture docs in `docs/architecture/` (not auto-loaded — read on d
 `transports.md` (Telegram/Mattermost abstraction, ScopeID, SSO), `database-backends.md`
 (SQLite/Postgres dialect layer), `observability.md` (OpenTelemetry + Prometheus),
 `streaming.md` (progressive replies), `image-generation.md` (`generate_image`),
-`video-generation.md` (`generate_video`), `video-watching.md` (`watch_video`, YouTube), `telegram-local-bot-api.md` (self-hosted Bot API, big files),
+`video-generation.md` (`generate_video`), `video-watching.md` (`watch_video`, YouTube), `projects.md` (project cards, `manage_project`), `telegram-local-bot-api.md` (self-hosted Bot API, big files),
 `reactor.md` (emoji reactions), `topics.md`, `people-graph.md`, `embedding-storage.md`,
 `graceful-shutdown.md`, `telegram-html-rendering.md`, `vault-secrets.md`.

@@ -22,6 +22,7 @@ import (
 	"github.com/runixer/laplaced/internal/files"
 	"github.com/runixer/laplaced/internal/i18n"
 	"github.com/runixer/laplaced/internal/llm"
+	"github.com/runixer/laplaced/internal/projects"
 	"github.com/runixer/laplaced/internal/rag"
 	"github.com/runixer/laplaced/internal/storage"
 	"github.com/runixer/laplaced/internal/telegram"
@@ -170,6 +171,11 @@ func NewBot(logger *slog.Logger, api telegram.BotAPI, cfg *config.Config, userRe
 func (b *Bot) SetAgentLogger(logger *agentlog.Logger) {
 	b.agentLogger = logger
 	b.toolExecutor.SetAgentLogger(logger)
+}
+
+// SetProjectService wires project cards into the manage_project tool.
+func (b *Bot) SetProjectService(svc *projects.Service) {
+	b.toolExecutor.SetProjectService(svc)
 }
 
 // SetLaplaceAgent sets the Laplace chat agent

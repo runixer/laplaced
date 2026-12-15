@@ -20,6 +20,7 @@ import (
 	"github.com/runixer/laplaced/internal/i18n"
 	"github.com/runixer/laplaced/internal/llm"
 	"github.com/runixer/laplaced/internal/memory"
+	"github.com/runixer/laplaced/internal/projects"
 	"github.com/runixer/laplaced/internal/rag"
 	"github.com/runixer/laplaced/internal/storage"
 )
@@ -47,6 +48,8 @@ type Services struct {
 	Translator     *i18n.Translator
 	FileStorage    files.Storage
 	LLMClient      llm.Client
+	// ProjectService keeps project cards; nil when the feature is off.
+	ProjectService *projects.Service
 }
 
 // NewArtifactStorage selects the artifact blob backend from config: an
@@ -198,6 +201,10 @@ func SetupServices(
 	services.LaplaceAgent.SetAgentLogger(services.AgentLogger)
 	if cfg.Artifacts.Enabled {
 		services.LaplaceAgent.SetFileStorage(services.FileStorage)
+	}
+	if cfg.ProjectsActive() {
+		services.ProjectService = projects.NewService(store, cfg.Projects, logger)
+		services.LaplaceAgent.SetProjectService(services.ProjectService)
 	}
 
 	services.Translator = translator
