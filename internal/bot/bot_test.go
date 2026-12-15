@@ -1855,8 +1855,26 @@ func TestSendTestMessage_SaveToHistoryError_ReturnsError(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to save message")
 }
 
-// TestNewBot_Success verifies that NewBot creates a fully configured bot.
+// TestNewBot_Success verifies that NewBot creates a fully configured bot, and
+// that a failure to clear the command menu does not stop it from starting: a
+// Bot API that times out on setMyCommands must not put the bot in a restart
+// loop.
 func TestNewBot_Success(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		setCommands error
+	}{
+		{"commands set", nil},
+		{"setMyCommands fails", errors.New("timeout awaiting response headers")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testNewBotSuccess(t, tt.setCommands)
+		})
+	}
+}
+
+func testNewBotSuccess(t *testing.T, setCommandsErr error) {
+	t.Helper()
 	translator := testutil.TestTranslator(t)
 	logger := testutil.TestLogger()
 	mockAPI := new(testutil.MockBotAPI)
@@ -1870,7 +1888,7 @@ func TestNewBot_Success(t *testing.T) {
 	cfg.Telegram.Token = "test-token"
 
 	// Mock SetMyCommands call made by NewBot
-	mockAPI.On("SetMyCommands", mock.Anything, mock.Anything).Return(nil)
+	mockAPI.On("SetMyCommands", mock.Anything, mock.Anything).Return(setCommandsErr)
 
 	// Create RAG service
 	ragService, err := rag.NewServiceBuilder().
