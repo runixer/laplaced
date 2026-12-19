@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/runixer/laplaced/internal/telegram"
@@ -88,5 +90,63 @@ func TestNoOpBotAPI(t *testing.T) {
 	t.Run("GetToken returns placeholder", func(t *testing.T) {
 		token := api.GetToken()
 		assert.Equal(t, "testbot_token", token)
+	})
+}
+
+func TestMockFileDownloader_Photo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "photo.jpg")
+	require.NoError(t, os.WriteFile(path, []byte("jpeg-bytes"), 0o600))
+
+	tests := []struct {
+		name    string
+		d       *mockFileDownloader
+		want    string
+		wantErr bool
+	}{
+		{"photo served from --photo path", &mockFileDownloader{photoFilePath: path}, "jpeg-bytes", false},
+		{"photo without --photo fails", &mockFileDownloader{}, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.d.DownloadFile(context.Background(), "photo_test123")
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
+func TestNoOpBotAPI_MediaOut(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("saves outgoing items in send order", func(t *testing.T) {
+		dir := t.TempDir()
+		api := &noOpBotAPI{mediaOut: dir}
+		_, err := api.SendMessage(ctx, telegram.SendMessageRequest{Text: "hello"})
+		require.NoError(t, err)
+		_, err = api.SendPhoto(ctx, telegram.SendPhotoRequest{PhotoData: []byte("png"), PhotoFilename: "generated.png"})
+		require.NoError(t, err)
+		_, err = api.SendVideo(ctx, telegram.SendVideoRequest{Data: []byte("mp4"), Filename: "clip.mp4"})
+		require.NoError(t, err)
+
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		assert.Equal(t, []string{"001-text-message.html", "002-photo-generated.png", "003-video-clip.mp4"}, names)
+		data, err := os.ReadFile(filepath.Join(dir, "002-photo-generated.png"))
+		require.NoError(t, err)
+		assert.Equal(t, "png", string(data))
+	})
+
+	t.Run("writes nothing when unset", func(t *testing.T) {
+		api := &noOpBotAPI{}
+		_, err := api.SendPhoto(ctx, telegram.SendPhotoRequest{PhotoData: []byte("png")})
+		assert.NoError(t, err)
 	})
 }

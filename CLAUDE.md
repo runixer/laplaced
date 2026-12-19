@@ -351,8 +351,11 @@ go run ./cmd/testbot check-messages
 # Note: This can take 10-30 seconds - calls LLM to create topic and extract facts
 go run ./cmd/testbot process-session
 
-# Send a text document through the full pipeline (also: --voice <file>)
+# Send a text document through the full pipeline (also: --voice, --photo <file>)
 go run ./cmd/testbot --db "" send --document notes.txt "what is in this file?"
+
+# Text turn through the full pipeline; save generated photos/videos to out/
+go run ./cmd/testbot --db "" send --pipeline --media-out out "draw a cat"
 
 # Run the Extractor agent on one artifact
 go run ./cmd/testbot extract <artifact_id>
@@ -395,6 +398,9 @@ go run ./cmd/testbot check-facts
 - `--max-wait duration` - Maximum wait time for LLM response (default: 2m)
 - `--output format` - Output format: text, json (default: text)
 - `--check-response substring` - Verify response contains substring
+- `--voice/--document/--photo file` - Attach a file (full pipeline)
+- `--pipeline` - Text-only message through the full pipeline (tools, media delivery)
+- `--media-out dir` - Save everything the bot sends (text, photos, videos, documents)
 
 **Use Cases:**
 1. **Debug prompt changes**: Send messages directly to LLM without Telegram

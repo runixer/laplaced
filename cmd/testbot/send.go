@@ -22,13 +22,18 @@ import (
 )
 
 var sendCmd = &cobra.Command{
-	Use:   "send [--voice <file> | --document <file>] [message]",
+	Use:   "send [--voice <file> | --document <file> | --photo <file> | --pipeline] [message]",
 	Short: "Send a test message to the bot",
 	Long: `Send a test message through the bot pipeline without Telegram integration.
 This is useful for testing prompts, RAG retrieval, and fact extraction.
 
 With --voice flag, sends a voice/audio file for transcription testing.
 With --document flag, sends a text document (as if attached in Telegram).
+With --photo flag, sends an image as a Telegram photo (the text becomes its caption).
+With --pipeline, a text-only message also goes through the full message pipeline
+(grouping, tools, media delivery) instead of the direct test path.
+--media-out <dir> saves everything the bot sends (text, rich JSON, photos,
+videos, documents) into the directory, numbered in send order.
 
 Examples:
   testbot send "What is 2+2?"
@@ -48,8 +53,22 @@ Examples:
 		outputFormat := mustGetString(cmd, "output")
 		voicePath := mustGetString(cmd, "voice")
 		documentPath := mustGetString(cmd, "document")
-		if voicePath != "" && documentPath != "" {
-			return fmt.Errorf("--voice and --document are mutually exclusive")
+		photoPath := mustGetString(cmd, "photo")
+		pipeline := mustGetBool(cmd, "pipeline")
+		set := 0
+		for _, p := range []string{voicePath, documentPath, photoPath} {
+			if p != "" {
+				set++
+			}
+		}
+		if set > 1 {
+			return fmt.Errorf("--voice, --document and --photo are mutually exclusive")
+		}
+		if mediaOut := mustGetString(cmd, "media-out"); mediaOut != "" {
+			if err := os.MkdirAll(mediaOut, 0o700); err != nil {
+				return fmt.Errorf("failed to create --media-out dir: %w", err)
+			}
+			tb.api.mediaOut = mediaOut
 		}
 
 		opts := getOptions(cmd)
@@ -63,10 +82,13 @@ Examples:
 		var resultText string
 		var resultErr error
 
-		if voicePath != "" || documentPath != "" {
-			// Send a message with a file through the full pipeline
+		if set > 0 || pipeline {
+			// Send through the full pipeline (files, or text with --pipeline)
+			if set == 0 && len(args) == 0 {
+				return fmt.Errorf("message text required with --pipeline")
+			}
 			maxWait := mustGetDuration(cmd, "max-wait")
-			resultText, resultErr = sendFileMessage(ctx, tb, userID, voicePath, documentPath, args, maxWait)
+			resultText, resultErr = sendPipelineMessage(ctx, tb, userID, pipelineFiles{voice: voicePath, document: documentPath, photo: photoPath}, args, maxWait)
 		} else {
 			// Send text message
 			if len(args) == 0 {
@@ -117,7 +139,7 @@ Examples:
 		// Output results
 		if outputFormat == "json" {
 			// For file messages, create a minimal result
-			if voicePath != "" || documentPath != "" {
+			if set > 0 || pipeline {
 				result := &rag.TestMessageResult{
 					Response:    resultText,
 					TimingTotal: time.Since(time.Now()),
@@ -142,17 +164,22 @@ Examples:
 	},
 }
 
-// sendFileMessage sends a voice message (voicePath) or a document
-// (documentPath) through the bot pipeline and waits up to maxWait for the
+// pipelineFiles holds at most one attachment for sendPipelineMessage.
+type pipelineFiles struct {
+	voice, document, photo string
+}
+
+// sendPipelineMessage sends a message, with an optional voice, document or
+// photo attachment, through the bot pipeline and waits up to maxWait for the
 // assistant reply to land in history.
-func sendFileMessage(ctx context.Context, tb *testBot, tgID int64, voicePath, documentPath string, textArgs []string, maxWait time.Duration) (string, error) {
-	filePath := voicePath
-	if documentPath != "" {
-		filePath = documentPath
-	}
-	fileInfo, err := os.Stat(filePath)
-	if err != nil {
-		return "", fmt.Errorf("failed to stat file: %w", err)
+func sendPipelineMessage(ctx context.Context, tb *testBot, tgID int64, f pipelineFiles, textArgs []string, maxWait time.Duration) (string, error) {
+	var fileSize int64
+	if filePath := f.voice + f.document + f.photo; filePath != "" {
+		fileInfo, err := os.Stat(filePath)
+		if err != nil {
+			return "", fmt.Errorf("failed to stat file: %w", err)
+		}
+		fileSize = fileInfo.Size()
 	}
 
 	// Build message text (optional caption from args)
@@ -162,7 +189,7 @@ func sendFileMessage(ctx context.Context, tb *testBot, tgID int64, voicePath, do
 	}
 
 	// Create mock downloader for this test
-	downloader := &mockFileDownloader{voiceFilePath: voicePath, documentFilePath: documentPath}
+	downloader := &mockFileDownloader{voiceFilePath: f.voice, documentFilePath: f.document, photoFilePath: f.photo}
 
 	// Create fileProcessor with mock downloader
 	translator, err := i18n.NewTranslator(tb.cfg.Bot.Language)
@@ -174,8 +201,11 @@ func sendFileMessage(ctx context.Context, tb *testBot, tgID int64, voicePath, do
 	fileProcessor.SetMaxFileSize(tb.cfg.Telegram.GetMaxDownloadBytes())
 	fileProcessor.SetMaxInlineTextChars(tb.cfg.Artifacts.GetMaxInlineTextChars())
 
-	// Set custom file processor
+	// Set custom file processor; uploads are saved as artifacts like in the bot
 	tb.bot.SetFileProcessor(fileProcessor)
+	if tb.fileHandler != nil {
+		tb.bot.SetFileHandler(tb.fileHandler)
+	}
 
 	// Create mock message
 	msg := &telegram.Message{
@@ -194,25 +224,39 @@ func sendFileMessage(ctx context.Context, tb *testBot, tgID int64, voicePath, do
 		Text:    messageText,
 		Caption: messageText,
 	}
-	if documentPath != "" {
+	switch {
+	case f.document != "":
 		// Telegram reports a bare media type; drop parameters like charset.
-		mimeType, _, err := mime.ParseMediaType(mime.TypeByExtension(filepath.Ext(documentPath)))
+		mimeType, _, err := mime.ParseMediaType(mime.TypeByExtension(filepath.Ext(f.document)))
 		if err != nil || mimeType == "" {
 			mimeType = "text/plain"
 		}
+		msg.Text = ""
 		msg.Document = &telegram.Document{
 			FileID:   "doc_test123", // Special ID for mock downloader
-			FileName: filepath.Base(documentPath),
+			FileName: filepath.Base(f.document),
 			MimeType: mimeType,
-			FileSize: fileInfo.Size(),
+			FileSize: fileSize,
 		}
-	} else {
+	case f.voice != "":
+		msg.Text = ""
 		msg.Voice = &telegram.Voice{
 			FileID:   "voice_test123", // Special ID for mock downloader
 			Duration: 3,               // Will be updated if we can parse the file
 			MimeType: "audio/ogg",
-			FileSize: fileInfo.Size(),
+			FileSize: fileSize,
 		}
+	case f.photo != "":
+		msg.Text = ""
+		msg.Photo = []telegram.PhotoSize{{
+			FileID:       "photo_test123", // Special ID for mock downloader
+			FileUniqueID: "photo_test123",
+			Width:        1024,
+			Height:       1024,
+			FileSize:     fileSize,
+		}}
+	default:
+		msg.Caption = ""
 	}
 
 	// Create update
@@ -280,7 +324,10 @@ func init() {
 	sendCmd.Flags().String("output", "text", "Output format: text, json")
 	sendCmd.Flags().String("voice", "", "Path to voice/audio file to send (for testing audio transcription)")
 	sendCmd.Flags().String("document", "", "Path to a text document to send as a Telegram attachment")
-	sendCmd.Flags().Duration("max-wait", 2*time.Minute, "Maximum time to wait for the reply to a --voice or --document message")
+	sendCmd.Flags().String("photo", "", "Path to an image to send as a Telegram photo (message text becomes its caption)")
+	sendCmd.Flags().Bool("pipeline", false, "Send a text-only message through the full message pipeline")
+	sendCmd.Flags().String("media-out", "", "Directory to save everything the bot sends (text, rich JSON, photos, videos, documents)")
+	sendCmd.Flags().Duration("max-wait", 2*time.Minute, "Maximum time to wait for a reply sent through the pipeline (--voice, --document, --photo, --pipeline)")
 
 	rootCmd.AddCommand(sendCmd)
 }

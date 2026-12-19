@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -33,6 +35,8 @@ type mockFileDownloader struct {
 	voiceFilePath string
 	// documentFilePath is set by --document flag to override document downloads
 	documentFilePath string
+	// photoFilePath is set by --photo flag to override photo downloads
+	photoFilePath string
 }
 
 // DownloadFile simulates downloading a file from Telegram.
@@ -53,8 +57,14 @@ func (m *mockFileDownloader) DownloadFile(ctx context.Context, fileID string) ([
 		return os.ReadFile(m.documentFilePath)
 	}
 
-	// For other file types, return empty data (not implemented yet)
-	return []byte{}, fmt.Errorf("mock file downloader: only voice and document files supported, got file_id: %s", fileID)
+	if strings.HasPrefix(fileID, "photo_") {
+		if m.photoFilePath == "" {
+			return nil, fmt.Errorf("photo file requested but --photo not provided")
+		}
+		return os.ReadFile(m.photoFilePath)
+	}
+
+	return []byte{}, fmt.Errorf("mock file downloader: only voice, document and photo files supported, got file_id: %s", fileID)
 }
 
 func (m *mockFileDownloader) DownloadFileWithLimit(ctx context.Context, fileID string, maxBytes int64) ([]byte, error) {
@@ -78,6 +88,25 @@ func (m *mockFileDownloader) DownloadFileAsBase64(ctx context.Context, fileID st
 // This eliminates the dependency on testutil.MockBotAPI in production code.
 type noOpBotAPI struct {
 	downloader telegram.FileDownloader // Optional: for file support
+	// mediaOut, when set, receives every outgoing message, photo, video and
+	// document, so a test run's deliverables can be inspected.
+	mediaOut string
+	seq      atomic.Int64
+}
+
+// capture writes one outgoing item to mediaOut (no-op when unset). Files are
+// numbered in send order: 001-photo-generated.png, 002-text.html, ...
+func (n *noOpBotAPI) capture(kind, name string, data []byte) {
+	if n.mediaOut == "" || len(data) == 0 {
+		return
+	}
+	if name == "" {
+		name = kind
+	}
+	path := filepath.Join(n.mediaOut, fmt.Sprintf("%03d-%s-%s", n.seq.Add(1), kind, filepath.Base(name)))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "media-out: %v\n", err)
+	}
 }
 
 // GetFile returns a mock file info. If downloader is set, it delegates to it.
@@ -97,11 +126,18 @@ func (n *noOpBotAPI) SetDownloader(d telegram.FileDownloader) {
 
 // SendMessage is a no-op for testbot (returns a mock message).
 func (n *noOpBotAPI) SendMessage(ctx context.Context, req telegram.SendMessageRequest) (*telegram.Message, error) {
+	n.capture("text", "message.html", []byte(req.Text))
 	return &telegram.Message{MessageID: nextMockMessageID()}, nil
 }
 
 // SendRichMessage is a no-op for testbot (returns a mock message).
 func (n *noOpBotAPI) SendRichMessage(ctx context.Context, req telegram.SendRichMessageRequest) (*telegram.Message, error) {
+	if body, err := json.MarshalIndent(req, "", "  "); err == nil {
+		n.capture("rich", "message.json", body)
+	}
+	for _, a := range req.Attachments {
+		n.capture("rich-attachment", a.Filename, a.Data)
+	}
 	return &telegram.Message{MessageID: nextMockMessageID()}, nil
 }
 
@@ -117,26 +153,35 @@ func (n *noOpBotAPI) EditMessageText(ctx context.Context, req telegram.EditMessa
 
 // SendPhoto is a no-op for testbot.
 func (n *noOpBotAPI) SendPhoto(ctx context.Context, req telegram.SendPhotoRequest) (*telegram.Message, error) {
+	n.capture("photo", req.PhotoFilename, req.PhotoData)
 	return &telegram.Message{MessageID: nextMockMessageID()}, nil
 }
 
 // SendDocument is a no-op for testbot.
 func (n *noOpBotAPI) SendDocument(ctx context.Context, req telegram.SendDocumentRequest) (*telegram.Message, error) {
+	n.capture("document", req.Filename, req.Data)
 	return &telegram.Message{MessageID: nextMockMessageID()}, nil
 }
 
 // SendVideo is a no-op for testbot.
 func (n *noOpBotAPI) SendVideo(ctx context.Context, req telegram.SendVideoRequest) (*telegram.Message, error) {
+	n.capture("video", req.Filename, req.Data)
 	return &telegram.Message{MessageID: nextMockMessageID()}, nil
 }
 
 // SendMediaGroup is a no-op for testbot.
 func (n *noOpBotAPI) SendMediaGroup(ctx context.Context, req telegram.SendMediaGroupRequest) ([]telegram.Message, error) {
+	for _, m := range req.Media {
+		n.capture("photo", m.Filename, m.Data)
+	}
 	return []telegram.Message{{MessageID: nextMockMessageID()}}, nil
 }
 
 // SendMediaGroupDocuments is a no-op for testbot.
 func (n *noOpBotAPI) SendMediaGroupDocuments(ctx context.Context, req telegram.SendMediaGroupDocumentsRequest) ([]telegram.Message, error) {
+	for _, m := range req.Media {
+		n.capture("document", m.Filename, m.Data)
+	}
 	return []telegram.Message{{MessageID: nextMockMessageID()}}, nil
 }
 
