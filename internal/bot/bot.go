@@ -493,10 +493,11 @@ func legacyIncomingKind(msg *telegram.Message) string {
 const reactionFlagPreviewLen = 200
 
 // HandleReaction records a flag when an authorized user reacts to one of the
-// bot's replies. Telegram delivers message_reaction for any message in a DM
-// (verified), so we filter to bot replies by resolving the reacted message id
-// to a stored assistant reply; a miss (the user's own / a pre-feature message)
-// is silently ignored. Only newly-added reactions flag — removals are ignored,
+// bot's replies. In a DM Telegram delivers message_reaction for reactions on
+// the bot's own messages (verified); a reaction on the user's own message
+// produces no update at all. The update does not say whose message it is, so
+// we still resolve the reacted message id to a stored assistant reply and
+// silently ignore a miss (e.g. a reply predating reply persistence). Only newly-added reactions flag — removals are ignored,
 // matching the "any reaction = flag, no un-flag" product decision.
 func (b *Bot) HandleReaction(ir IncomingReaction) {
 	b.ensureTransport()
