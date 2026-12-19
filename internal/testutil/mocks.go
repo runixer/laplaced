@@ -1071,6 +1071,7 @@ func SetupDefaultMocks(s *MockStorage) {
 	s.On("GetRecentHistory", mock.Anything, mock.Anything).Return([]storage.Message{}, nil).Maybe()
 	s.On("GetRecentSessionMessages", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]storage.Message{}, nil).Maybe()
 	s.On("GetSessionArtifacts", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]storage.Artifact{}, nil).Maybe()
+	s.On("GetArtifactsByMessageIDs", mock.Anything, mock.Anything).Return([]storage.Artifact{}, nil).Maybe()
 	// Reply back-fill on the response-send path (bad-response-flag feature).
 	s.On("SetReplyTransportID", mock.Anything, mock.Anything).Return(nil).Maybe()
 	// Privacy mode (migration 018): off by default; save paths read it per turn.
@@ -1133,6 +1134,14 @@ func (m *MockStorage) RecoverArtifactStates(threshold time.Duration) error {
 
 func (m *MockStorage) GetArtifactsByIDs(userID storage.ScopeID, artifactIDs []int64) ([]storage.Artifact, error) {
 	args := m.Called(userID, artifactIDs)
+	if args.Get(0) == nil {
+		return []storage.Artifact{}, args.Error(1)
+	}
+	return args.Get(0).([]storage.Artifact), args.Error(1)
+}
+
+func (m *MockStorage) GetArtifactsByMessageIDs(userID storage.ScopeID, messageIDs []int64) ([]storage.Artifact, error) {
+	args := m.Called(userID, messageIDs)
 	if args.Get(0) == nil {
 		return []storage.Artifact{}, args.Error(1)
 	}

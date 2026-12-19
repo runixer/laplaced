@@ -127,8 +127,12 @@ func (l *Laplace) BuildMessages(
 			contentParts = append(contentParts, artifactParts...)
 			currentMessageAdded = true
 		} else {
+			text := hMsg.Content
+			if hMsg.Role == "user" {
+				text = withHistoryAttachmentMarkers(text, contextData.HistoryAttachments[hMsg.ID])
+			}
 			contentParts = []interface{}{
-				llm.TextPart{Type: "text", Text: hMsg.Content},
+				llm.TextPart{Type: "text", Text: text},
 			}
 		}
 		orMessages = append(orMessages, llm.Message{Role: hMsg.Role, Content: contentParts})
@@ -237,6 +241,7 @@ func (l *Laplace) loadContextData(
 		recentHistory = recentHistory[len(recentHistory)-l.cfg.RAG.MaxContextMessages:]
 	}
 	data.RecentHistory = recentHistory
+	data.HistoryAttachments = l.loadHistoryAttachments(userID, recentHistory)
 
 	// Build base system prompt
 	referenceTime := agent.ReferenceTime(ctx, nil)

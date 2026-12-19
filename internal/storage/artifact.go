@@ -416,6 +416,48 @@ func (s *Store) GetArtifactsByIDs(userID ScopeID, artifactIDs []int64) ([]Artifa
 	return artifacts, rows.Err()
 }
 
+// GetArtifactsByMessageIDs retrieves the artifacts linked to the given history
+// messages. Message IDs are global, so the user_id filter is what keeps another
+// user's attachments out of the result.
+func (s *Store) GetArtifactsByMessageIDs(userID ScopeID, messageIDs []int64) ([]Artifact, error) {
+	if len(messageIDs) == 0 {
+		return nil, nil
+	}
+
+	query, args, err := ExpandIn(
+		`SELECT id, user_id, message_id, file_type, file_path, file_size,
+			mime_type, original_name, content_hash, state, error_message,
+			retry_count, last_failed_at,
+			summary, keywords, entities, rag_hints, embedding,
+			created_at, processed_at,
+			context_load_count, last_loaded_at, user_context
+		FROM artifacts
+		WHERE user_id = ? AND message_id IN (?)
+		ORDER BY message_id ASC, id ASC`,
+		userID, messageIDs,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := s.query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get artifacts by message IDs: %w", err)
+	}
+	defer rows.Close()
+
+	var artifacts []Artifact
+	for rows.Next() {
+		artifact, err := scanArtifactRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan artifact: %w", err)
+		}
+		artifacts = append(artifacts, *artifact)
+	}
+
+	return artifacts, rows.Err()
+}
+
 // GetArtifacts retrieves artifacts for a user with optional filters and pagination.
 // UserID is REQUIRED for data isolation.
 func (s *Store) GetArtifacts(filter ArtifactFilter, limit, offset int) ([]Artifact, int64, error) {

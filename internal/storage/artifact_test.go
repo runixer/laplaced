@@ -492,6 +492,50 @@ func TestUpdateArtifact(t *testing.T) {
 	})
 }
 
+func TestGetArtifactsByMessageIDs(t *testing.T) {
+	store, cleanup := setupTestDB(t)
+	defer cleanup()
+	_ = store.Init()
+
+	userID := ScopeID("123")
+	add := func(messageID int64, name string) int64 {
+		t.Helper()
+		id, err := store.AddArtifact(Artifact{
+			UserID: userID, MessageID: messageID, FileType: "image",
+			FilePath: "/test/" + name, FileSize: 1, MimeType: "image/jpeg",
+			OriginalName: name, ContentHash: "hash-" + name, State: "ready",
+		})
+		require.NoError(t, err)
+		return id
+	}
+	// Inserted out of message order to prove the ORDER BY.
+	late := add(7, "late.jpg")
+	early1 := add(5, "early1.jpg")
+	early2 := add(5, "early2.jpg")
+	add(9, "unrequested.jpg")
+
+	tests := []struct {
+		name       string
+		messageIDs []int64
+		want       []int64
+	}{
+		{"empty input", nil, nil},
+		{"no matches", []int64{42}, nil},
+		{"ordered by message then id", []int64{7, 5}, []int64{early1, early2, late}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := store.GetArtifactsByMessageIDs(userID, tt.messageIDs)
+			require.NoError(t, err)
+			var ids []int64
+			for _, a := range got {
+				ids = append(ids, a.ID)
+			}
+			assert.Equal(t, tt.want, ids)
+		})
+	}
+}
+
 func TestGetArtifactsByIDs(t *testing.T) {
 	store, cleanup := setupTestDB(t)
 	defer cleanup()
@@ -949,6 +993,21 @@ func TestArtifactUserIsolation(t *testing.T) {
 		assert.NoError(t, err)
 		user2Artifacts[i] = id
 	}
+
+	t.Run("GetArtifactsByMessageIDs - only returns own attachments", func(t *testing.T) {
+		// Message ids are global: user1 asks for its own message 1 plus user2's
+		// messages 10 and 11.
+		artifacts, err := store.GetArtifactsByMessageIDs(user1ID, []int64{1, 10, 11})
+		assert.NoError(t, err)
+		require.Len(t, artifacts, 1)
+		assert.Equal(t, user1Artifacts[0], artifacts[0].ID)
+		assert.Equal(t, user1ID, artifacts[0].UserID)
+		assert.Equal(t, int64(1), artifacts[0].MessageID)
+
+		artifacts, err = store.GetArtifactsByMessageIDs(user2ID, []int64{1, 2, 3})
+		assert.NoError(t, err)
+		assert.Empty(t, artifacts, "user2 must not see user1's attachments")
+	})
 
 	t.Run("GetArtifact - user cannot get other user's artifact by ID", func(t *testing.T) {
 		// User1 tries to get user2's artifact
