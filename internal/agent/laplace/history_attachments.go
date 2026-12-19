@@ -60,25 +60,33 @@ func (l *Laplace) loadHistoryAttachments(userID storage.ScopeID, history []stora
 }
 
 // historyAttachmentIcon picks the marker icon for a file type, or "" for
-// types that get no marker. Voice, audio and video notes are skipped: they
-// accompany most messages of voice-first users, are already transcribed in
-// the reply, and are not edit sources for any tool.
+// types that get no marker. The icons deliberately differ from the
+// 📷/🎤/🎥/📎 set that the system prompt reserves for the CURRENT message, so
+// an earlier photo is never read as the one to act on now.
+//
+// Only types a tool can work with get a marker. Voice, audio and video notes
+// accompany most messages of voice-first users and are already transcribed in
+// the reply; animations and any other type are skipped as well.
 func historyAttachmentIcon(fileType string) string {
 	switch fileType {
 	case "image":
-		return "📷"
+		return "🖼"
 	case "pdf", "document":
 		return "📄"
 	case "video":
-		return "🎥"
+		return "🎞"
 	default:
 		return ""
 	}
 }
 
-// withHistoryAttachmentMarkers appends one "📷 name (artifact:N)" line per
+// withHistoryAttachmentMarkers appends one "🖼 name (artifact:N)" line per
 // attachment to a user history row. A reference already present in the text
 // (text documents store their own marker at ingest) is not repeated.
+//
+// Lines follow artifact id order, which is not guaranteed to be the order of
+// photos in an album (files are saved as their downloads finish, and a
+// re-sent file keeps its original id), so no ordinal is shown.
 func withHistoryAttachmentMarkers(content string, attachments []storage.Artifact) string {
 	if len(attachments) == 0 {
 		return content

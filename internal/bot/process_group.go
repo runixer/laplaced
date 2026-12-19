@@ -181,18 +181,23 @@ func (b *Bot) prepareErrorText(err error) string {
 	}
 }
 
-// linkArtifactsToLastMessage back-fills the just-stored user message's id on
-// the artifacts saved for this group. Message ID is auto-increment, so we
-// fetch the most recent history row for this user. Best-effort.
-func (b *Bot) linkArtifactsToLastMessage(userID storage.ScopeID, processedFiles []*files.ProcessedFile, logger *slog.Logger) {
+// linkArtifactsToMessage back-fills the just-stored user message's id on the
+// artifacts saved for this group. The exact id comes from the insert when the
+// repository can return it; otherwise the most recent history row is used,
+// which in a channel scope may race with a passive post from another member.
+// The link decides under which message the file is shown to the model in
+// later turns. Best-effort.
+func (b *Bot) linkArtifactsToMessage(userID storage.ScopeID, messageID int64, processedFiles []*files.ProcessedFile, logger *slog.Logger) {
 	if len(processedFiles) == 0 || b.artifactRepo == nil {
 		return
 	}
-	lastMsg, err := b.msgRepo.GetRecentHistory(userID, 1)
-	if err != nil || len(lastMsg) == 0 {
-		return
+	if messageID <= 0 {
+		lastMsg, err := b.msgRepo.GetRecentHistory(userID, 1)
+		if err != nil || len(lastMsg) == 0 {
+			return
+		}
+		messageID = lastMsg[0].ID
 	}
-	messageID := lastMsg[0].ID
 	for _, f := range processedFiles {
 		if f.ArtifactID == nil {
 			continue
@@ -412,7 +417,7 @@ func (b *Bot) processMessageGroup(ctx context.Context, group *MessageGroup) {
 		chanAuthor = strPtrOrNil(lastMsg.SenderDisplay)
 		chanThreadRoot = strPtrOrNil(threadRoot)
 	}
-	if err := b.msgRepo.AddMessageToHistory(userID, storage.Message{
+	userMessage := storage.Message{
 		Role:           "user",
 		Content:        historyContent,
 		Author:         chanAuthor,
@@ -420,12 +425,21 @@ func (b *Bot) processMessageGroup(ctx context.Context, group *MessageGroup) {
 		ConversationID: strPtrOrNil(convID),
 		ThreadRoot:     chanThreadRoot,
 		DoNotStore:     b.privacyModeEnabled(userID, logger),
-	}); err != nil {
+	}
+	var historyID int64
+	if b.exactMsgRepo != nil {
+		id, err := b.exactMsgRepo.AddMessageToHistoryReturningID(userID, userMessage)
+		if err != nil {
+			logger.Error("failed to add message to history", "error", err)
+			return
+		}
+		historyID = id
+	} else if err := b.msgRepo.AddMessageToHistory(userID, userMessage); err != nil {
 		logger.Error("failed to add message to history", "error", err)
 		return
 	}
 
-	b.linkArtifactsToLastMessage(userID, allProcessedFiles, logger)
+	b.linkArtifactsToMessage(userID, historyID, allProcessedFiles, logger)
 
 	// Execute via Laplace agent
 	if b.laplaceAgent == nil {
