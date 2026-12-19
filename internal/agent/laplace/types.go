@@ -192,6 +192,9 @@ type ContextData struct {
 
 	// Session history
 	RecentHistory []storage.Message
+	// HistoryAttachments are files the user attached to earlier session
+	// messages, keyed by history message id (see loadHistoryAttachments).
+	HistoryAttachments map[int64][]storage.Artifact
 
 	// RAG results
 	RAGResults          []rag.TopicSearchResult

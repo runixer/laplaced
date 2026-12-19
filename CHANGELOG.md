@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Very large text files (logs, exports, data dumps) no longer make the bot fail to reply; it reads the start and end of the file and says it was cut (`artifacts.max_inline_text_chars`).
 - After using up its tool budget on a hard question, the bot now always answers instead of sometimes replying with an empty-response placeholder.
 - The bot no longer gets stuck restarting when the Telegram Bot API is slow to come up after a reboot.
+- Follow-up image edits ("redo it, but keep my original photo") now use the photo the user sent earlier in the conversation instead of drawing from scratch.
 
 ## [0.12.1] - 2026-11-05
 

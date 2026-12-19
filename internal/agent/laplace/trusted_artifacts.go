@@ -18,8 +18,9 @@ var (
 // a forged "(artifact:N)" in a request therefore cannot authorize access.
 //
 // Order is stable and useful to diagnostics: current-message IDs first,
-// reranker inventory next, fully-loaded selections next, and canonical markers
-// from prior assistant/system history last. Duplicates and non-positive IDs are
+// reranker inventory next, fully-loaded selections next, and then the session
+// history in order: files attached to user rows (from the artifacts table) and
+// canonical markers from assistant/system rows. Duplicates and non-positive IDs are
 // discarded without reordering the first occurrence.
 func trustedArtifactIDs(req *Request, data *ContextData) []int64 {
 	seen := make(map[int64]struct{})
@@ -50,6 +51,14 @@ func trustedArtifactIDs(req *Request, data *ContextData) []int64 {
 		add(id)
 	}
 	for _, message := range data.RecentHistory {
+		if message.Role == "user" {
+			// Attachments resolved from the artifacts table by message id and
+			// owner — never parsed from the user's text.
+			for _, artifact := range data.HistoryAttachments[message.ID] {
+				add(artifact.ID)
+			}
+			continue
+		}
 		if message.Role != "assistant" && message.Role != "system" {
 			continue
 		}

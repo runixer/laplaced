@@ -1139,6 +1139,14 @@ func (m *MockStorage) GetArtifactsByIDs(userID storage.ScopeID, artifactIDs []in
 	return args.Get(0).([]storage.Artifact), args.Error(1)
 }
 
+func (m *MockStorage) GetArtifactsByMessageIDs(userID storage.ScopeID, messageIDs []int64) ([]storage.Artifact, error) {
+	args := m.Called(userID, messageIDs)
+	if args.Get(0) == nil {
+		return []storage.Artifact{}, args.Error(1)
+	}
+	return args.Get(0).([]storage.Artifact), args.Error(1)
+}
+
 func (m *MockStorage) GetSessionArtifacts(ctx context.Context, userID storage.ScopeID, limit int, maxAge time.Duration) ([]storage.Artifact, error) {
 	args := m.Called(ctx, userID, limit, maxAge)
 	if args.Get(0) == nil {

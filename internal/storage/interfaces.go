@@ -362,6 +362,9 @@ type ArtifactRepository interface {
 	UpdateArtifact(artifact Artifact) error
 	RecoverArtifactStates(threshold time.Duration) error
 	GetArtifactsByIDs(userID ScopeID, artifactIDs []int64) ([]Artifact, error)
+	// GetArtifactsByMessageIDs returns the user's artifacts attached to the given
+	// history messages, ordered by message then artifact id.
+	GetArtifactsByMessageIDs(userID ScopeID, messageIDs []int64) ([]Artifact, error)
 	// GetSessionArtifacts returns artifacts on messages still in active session (topic_id IS NULL).
 	// Used to inject freshly-created artifacts as priority candidates for the reranker.
 	GetSessionArtifacts(ctx context.Context, userID ScopeID, limit int, maxAge time.Duration) ([]Artifact, error)
