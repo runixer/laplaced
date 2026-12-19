@@ -63,4 +63,5 @@ laplaced.db
 # AI assistants
 .roorules
 .claude/
+CLAUDE.local.md
 logs/

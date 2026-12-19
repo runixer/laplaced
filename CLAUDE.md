@@ -621,7 +621,7 @@ GitHub Release title (`v0.13.0 "Monge"`); tags stay plain `vX.Y.Z`.
 5. Wait for the tag-triggered jobs in `.github/workflows/ci.yml` to complete
    (the release commit's main-branch run is skipped)
 6. Name the release: `gh release edit vX.Y.Z --title 'vX.Y.Z "Name"'`
-7. Deploy via Gitea MCP (see `.claude/deploy.md`)
+7. Deploy (operator-specific; see `CLAUDE.local.md`)
 
 CI automatically extracts release notes from CHANGELOG.md for GitHub Releases.
 
@@ -709,7 +709,6 @@ gh run watch <run_id> --exit-status
 ## Related Documentation
 
 - @docs/TESTING.md — Testing standards, patterns, and helpers
-- @.claude/deploy.md — Production deployment via Gitea
 - @docs/architecture/artifacts-system.md — Artifacts system architecture (files storage and RAG integration)
 - @docs/architecture/flash-reranker.md — Flash reranker for intelligent RAG filtering
 - @docs/architecture/message-processing-flow.md — Message processing pipeline
