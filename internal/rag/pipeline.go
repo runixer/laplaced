@@ -317,8 +317,11 @@ func filterMatchesByReranker(matches []topicCandidate, selectedIDs []int64, reas
 }
 
 // searchPeopleAndArtifacts searches for people and artifact candidates.
-// Returns person candidates and artifact candidates.
-func (s *Service) searchPeopleAndArtifacts(ctx context.Context, userID storage.ScopeID, embedding []float32, threshold float32) ([]reranker.PersonCandidate, []reranker.ArtifactCandidate) {
+// Artifacts listed in exclude (files attached to the current message, which
+// are already in the prompt) are never offered as candidates, from either
+// vector search or session injection. Returns person candidates, artifact
+// candidates and how many distinct excluded artifacts were found in the pool.
+func (s *Service) searchPeopleAndArtifacts(ctx context.Context, userID storage.ScopeID, embedding []float32, threshold float32, exclude []int64) ([]reranker.PersonCandidate, []reranker.ArtifactCandidate, int) {
 	var personCandidates []reranker.PersonCandidate
 	innerCircles := []string{storage.CircleWorkInner, storage.CircleFamily}
 	if s.peopleRepo != nil && s.cfg.Agents.Reranker.Enabled {
@@ -341,6 +344,11 @@ func (s *Service) searchPeopleAndArtifacts(ctx context.Context, userID storage.S
 	}
 
 	var artifactCandidates []reranker.ArtifactCandidate
+	dropped := make(map[int64]bool)
+	excludeSet := make(map[int64]bool, len(exclude))
+	for _, id := range exclude {
+		excludeSet[id] = true
+	}
 	if s.cfg.Artifacts.Enabled && s.cfg.RAG.Enabled && s.cfg.Agents.Reranker.Enabled {
 		// Vector-search candidates (skip when index is empty to save the round-trip).
 		if s.vectors.Count(VectorKindArtifacts) > 0 {
@@ -349,6 +357,10 @@ func (s *Service) searchPeopleAndArtifacts(ctx context.Context, userID storage.S
 				s.logger.Warn("artifact summary search failed", "error", err)
 			} else {
 				for _, ar := range artifacts {
+					if excludeSet[ar.ArtifactID] {
+						dropped[ar.ArtifactID] = true
+						continue
+					}
 					artifactCandidates = append(artifactCandidates, reranker.ArtifactCandidate{
 						ArtifactID:   ar.ArtifactID,
 						Score:        ar.Score,
@@ -368,20 +380,23 @@ func (s *Service) searchPeopleAndArtifacts(ctx context.Context, userID storage.S
 		// whether vector search would have picked them up. The reranker still decides
 		// whether to use them, but the candidate pool no longer hides freshly created
 		// files that the user is likely to ask about next.
-		artifactCandidates = s.mergeSessionArtifactCandidates(ctx, userID, artifactCandidates)
+		artifactCandidates = s.mergeSessionArtifactCandidates(ctx, userID, artifactCandidates, excludeSet, dropped)
 	}
 
-	return personCandidates, artifactCandidates
+	return personCandidates, artifactCandidates, len(dropped)
 }
 
 // mergeSessionArtifactCandidates fetches session-active artifacts via the storage layer
 // and prepends them to the candidate slice. Session candidates are deduped against
 // vector-search results (the session record wins so the (session) tag is preserved).
+// Session artifacts in exclude are skipped without taking a session.max or
+// candidates_limit slot; their IDs are recorded in dropped.
 // The returned slice is truncated to the configured candidates_limit.
 func (s *Service) mergeSessionArtifactCandidates(
 	ctx context.Context,
 	userID storage.ScopeID,
 	vectorCandidates []reranker.ArtifactCandidate,
+	exclude, dropped map[int64]bool,
 ) []reranker.ArtifactCandidate {
 	if s.artifactRepo == nil {
 		return vectorCandidates
@@ -392,7 +407,10 @@ func (s *Service) mergeSessionArtifactCandidates(
 		return vectorCandidates
 	}
 
-	sessionArtifacts, err := s.artifactRepo.GetSessionArtifacts(ctx, userID, sessionCfg.Max, sessionCfg.GetMaxAge())
+	// The current message's files are the newest session rows, so they would
+	// fill a plain LIMIT of session.max and push earlier files out. Fetch
+	// extra rows for them and cut back to session.max after filtering.
+	sessionArtifacts, err := s.artifactRepo.GetSessionArtifacts(ctx, userID, sessionCfg.Max+len(exclude), sessionCfg.GetMaxAge())
 	if err != nil {
 		s.logger.Warn("failed to fetch session artifacts; continuing with vector-only pool",
 			"user_id", userID, "error", err)
@@ -402,10 +420,21 @@ func (s *Service) mergeSessionArtifactCandidates(
 		return vectorCandidates
 	}
 
-	// Build session candidates with the IsSession marker.
+	// Build session candidates with the IsSession marker. The current
+	// message's own files are skipped: their bytes are already in the
+	// prompt, and recalling them would send the same file twice.
 	sessionCandidates := make([]reranker.ArtifactCandidate, 0, len(sessionArtifacts))
 	seen := make(map[int64]bool, len(sessionArtifacts))
+	excluded := 0
 	for _, a := range sessionArtifacts {
+		if exclude[a.ID] {
+			dropped[a.ID] = true
+			excluded++
+			continue
+		}
+		if len(sessionCandidates) >= sessionCfg.Max {
+			break
+		}
 		seen[a.ID] = true
 		sessionCandidates = append(sessionCandidates, reranker.ArtifactCandidate{
 			ArtifactID:   a.ID,
@@ -445,6 +474,7 @@ func (s *Service) mergeSessionArtifactCandidates(
 		"session_count", len(sessionCandidates),
 		"vector_after_dedup", len(deduped),
 		"merged_count", len(merged),
+		"excluded_current", excluded,
 	)
 
 	return merged

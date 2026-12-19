@@ -42,3 +42,16 @@ func currentArtifactInventory(processed []*files.ProcessedFile) (string, []int64
 	body.WriteString("</current_artifacts>")
 	return body.String(), ids
 }
+
+// requestArtifacts splits the current message's artifacts into what the
+// Laplace request needs. current lists the attached artifact IDs on every
+// path, so retrieval never recalls those files a second time. Only a rich
+// turn gets the model-visible inventory text and the same IDs as trusted
+// (send_artifacts allowlist); elsewhere both stay empty.
+func requestArtifacts(processed []*files.ProcessedFile, richOutput bool) (inventory string, trusted, current []int64) {
+	text, ids := currentArtifactInventory(processed)
+	if richOutput && text != "" {
+		return text, ids, ids
+	}
+	return "", nil, ids
+}

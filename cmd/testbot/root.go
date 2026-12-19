@@ -67,6 +67,11 @@ type testBot struct {
 	tempDir        string
 	services       *app.Services
 	tracerShutdown obs.ShutdownFunc
+	// api is the no-op Telegram API; send --media-out points it at a folder.
+	api *noOpBotAPI
+	// fileHandler saves uploaded files as artifacts, as in cmd/bot/main.go;
+	// nil when artifacts are disabled.
+	fileHandler *bot.FileHandler
 }
 
 // Root command
@@ -353,6 +358,7 @@ func setupTestBot(cfg *config.Config, logger *slog.Logger, dbPath string, dbChan
 
 	// Use no-op BotAPI (no Telegram integration needed)
 	mockAPI := &noOpBotAPI{}
+	tb.api = mockAPI
 
 	// Create bot
 	tb.bot, err = bot.NewBot(
@@ -407,6 +413,13 @@ func setupTestBot(cfg *config.Config, logger *slog.Logger, dbPath string, dbChan
 		tb.bot.SetFetcher(fetcher)
 	}
 	tb.bot.SetCalcRunner(calcRunner)
+
+	// Save uploaded files as artifacts (mirrors cmd/bot/main.go), so photos
+	// and documents sent through the pipeline can be recalled and edited.
+	if tb.cfg.Artifacts.Enabled {
+		tb.fileHandler = bot.NewFileHandler(services.FileStorage, tb.store, tb.logger)
+		tb.bot.SetFileHandler(tb.fileHandler)
+	}
 
 	// v0.7.0: run embedding migration in the same order as production
 	// (before vectors are loaded), but skip background loops — they

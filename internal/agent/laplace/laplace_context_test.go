@@ -235,12 +235,12 @@ func TestLoadContextData_RichPromptIsPerTurn(t *testing.T) {
 	mockStore.On("GetUnprocessedMessages", userID).Return([]storage.Message{}, nil).Twice()
 	mockStore.On("GetFacts", userID).Return([]storage.Fact{}, nil).Twice()
 
-	legacy, err := lap.loadContextData(context.Background(), userID, "math", nil, false)
+	legacy, err := lap.loadContextData(context.Background(), userID, "math", nil, nil, false)
 	require.NoError(t, err)
 	assert.Contains(t, legacy.BaseSystemPrompt, "does NOT render LaTeX/KaTeX")
 	assert.NotContains(t, legacy.BaseSystemPrompt, "strict GFM block boundaries")
 
-	rich, err := lap.loadContextData(context.Background(), userID, "math", nil, true)
+	rich, err := lap.loadContextData(context.Background(), userID, "math", nil, nil, true)
 	require.NoError(t, err)
 	assert.Contains(t, rich.BaseSystemPrompt, "This platform renders formulas with KaTeX")
 	assert.Contains(t, rich.BaseSystemPrompt, "strict GFM block boundaries")
@@ -280,13 +280,13 @@ func TestLoadContextData_RichMediaLayoutPromptLocalized(t *testing.T) {
 			mockStore.On("GetUnprocessedMessages", userID).Return([]storage.Message{}, nil).Twice()
 			mockStore.On("GetFacts", userID).Return([]storage.Fact{}, nil).Twice()
 
-			rich, err := lap.loadContextData(context.Background(), userID, "layout", nil, true)
+			rich, err := lap.loadContextData(context.Background(), userID, "layout", nil, nil, true)
 			require.NoError(t, err)
 			for _, phrase := range tt.mustContain {
 				assert.Contains(t, rich.BaseSystemPrompt, phrase)
 			}
 
-			legacy, err := lap.loadContextData(context.Background(), userID, "layout", nil, false)
+			legacy, err := lap.loadContextData(context.Background(), userID, "layout", nil, nil, false)
 			require.NoError(t, err)
 			assert.NotContains(t, legacy.BaseSystemPrompt, "###MEDIA:")
 			mockStore.AssertExpectations(t)
@@ -328,13 +328,13 @@ func TestLoadContextData_ArtifactDeliveryPolicyLocalizedAndCapabilityScoped(t *t
 			mockStore.On("GetUnprocessedMessages", userID).Return([]storage.Message{}, nil).Twice()
 			mockStore.On("GetFacts", userID).Return([]storage.Fact{}, nil).Twice()
 
-			rich, err := lap.loadContextData(context.Background(), userID, "delivery", nil, true)
+			rich, err := lap.loadContextData(context.Background(), userID, "delivery", nil, nil, true)
 			require.NoError(t, err)
 			for _, phrase := range tt.mustContain {
 				assert.Contains(t, rich.BaseSystemPrompt, phrase)
 			}
 
-			legacy, err := lap.loadContextData(context.Background(), userID, "delivery", nil, false)
+			legacy, err := lap.loadContextData(context.Background(), userID, "delivery", nil, nil, false)
 			require.NoError(t, err)
 			assert.Contains(t, legacy.BaseSystemPrompt, "generate_image")
 			assert.NotContains(t, legacy.BaseSystemPrompt, "send_artifacts")
@@ -872,4 +872,38 @@ func TestBuildMessages_WithNonEmptyRelevantPeople(t *testing.T) {
 		}
 	}
 	assert.True(t, foundRelevantPeople, "should contain relevant people in context")
+}
+
+// TestLoadContextData_ExcludesCurrentArtifactsFromRetrieval verifies that the
+// current message's artifact IDs reach retrieval as exclusions, so the files
+// already attached to the prompt are not recalled a second time.
+func TestLoadContextData_ExcludesCurrentArtifactsFromRetrieval(t *testing.T) {
+	tests := []struct {
+		name    string
+		current []int64
+	}{
+		{name: "files attached", current: []int64{42, 43}},
+		{name: "no files", current: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, _, lap, mockStore, _, mockRAG := setupContextTest(t)
+			cfg.RAG.Enabled = true
+			userID := storage.ScopeID("123")
+			mockStore.On("GetUnprocessedMessages", userID).Return([]storage.Message{}, nil)
+			mockStore.On("GetFacts", userID).Return([]storage.Fact{}, nil)
+
+			_, err := lap.loadContextData(context.Background(), userID, "what is on the photo?", nil, tt.current, false)
+			require.NoError(t, err)
+
+			var opts *rag.RetrievalOptions
+			for _, call := range mockRAG.Calls {
+				if call.Method == "Retrieve" {
+					opts = call.Arguments.Get(3).(*rag.RetrievalOptions)
+				}
+			}
+			require.NotNil(t, opts, "retrieval must run")
+			assert.Equal(t, tt.current, opts.ExcludeArtifactIDs)
+		})
+	}
 }

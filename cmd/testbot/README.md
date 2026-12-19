@@ -68,6 +68,13 @@ go run ./cmd/testbot send <message> [flags]
 - `--process-session` - Force process session after message
 - `--max-wait <duration>` - Maximum wait time for LLM response (default: 2m0s)
 - `--output <format>` - Output format: text, json (default: text)
+- `--voice <file>` / `--document <file>` / `--photo <file>` - Attach a voice
+  message, a text document or a photo (the message text becomes its caption);
+  goes through the full message pipeline
+- `--pipeline` - Send a text-only message through the full pipeline (grouping,
+  tools, media delivery) instead of the direct test path
+- `--media-out <dir>` - Save everything the bot sends (text, rich message JSON,
+  photos, videos, documents) into the directory, numbered in send order
 
 **Examples:**
 
@@ -83,6 +90,12 @@ go run ./cmd/testbot send "test" --output json
 
 # With session processing
 go run ./cmd/testbot send "My name is Alice" --process-session
+
+# Edit a photo and keep the generated image
+go run ./cmd/testbot send --photo cat.jpg --media-out out "Draw a hat on the cat"
+
+# Full pipeline for a text turn (tools such as generate_video deliver media)
+go run ./cmd/testbot send --pipeline --media-out out "Make a 4 second clip of falling snow"
 ```
 
 ### check-facts

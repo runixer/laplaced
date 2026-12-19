@@ -49,6 +49,12 @@ type Request struct {
 	// handlers; send_artifacts must still re-check ownership at execution time.
 	TrustedArtifactIDs []int64
 
+	// CurrentArtifactIDs are the stored artifacts of the files attached to the
+	// current message, set by the message pipeline on every transport. Their
+	// bytes are already in CurrentMessageParts, so retrieval never recalls
+	// them as memory. Unlike TrustedArtifactIDs this grants no tool access.
+	CurrentArtifactIDs []int64
+
 	// Callbacks for Telegram actions
 	OnIntermediateMessage func(text string)                // Called when tool call has intermediate text
 	OnContentDelta        func(text string)                // Streaming: called for each user-visible content fragment in the final iteration
