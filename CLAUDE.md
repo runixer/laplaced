@@ -601,6 +601,15 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) format.
 3. When releasing, move `[Unreleased]` to new version section
 4. Update comparison links at the bottom
 
+### Release Names
+
+Minor releases (`0.X.0`) are named after scientists from Laplace's circle
+(Lagrange, Fourier, Poisson, Cauchy, ...), picked to match the release's
+headline feature: 0.13.0 "Monge" (descriptive geometry, i.e. projections)
+shipped project cards. Patch releases inherit their minor's name. The name
+goes into the CHANGELOG heading (`## [0.13.0] "Monge" - 2026-12-19`) and the
+GitHub Release title (`v0.13.0 "Monge"`); tags stay plain `vX.Y.Z`.
+
 ### Release Process
 
 **IMPORTANT: Before any release, remind the user to test on dev environment!**
@@ -611,7 +620,8 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) format.
 4. Tag and push: `git tag vX.Y.Z && git push && git push --tags`
 5. Wait for the tag-triggered jobs in `.github/workflows/ci.yml` to complete
    (the release commit's main-branch run is skipped)
-6. Deploy via Gitea MCP (see `.claude/deploy.md`)
+6. Name the release: `gh release edit vX.Y.Z --title 'vX.Y.Z "Name"'`
+7. Deploy via Gitea MCP (see `.claude/deploy.md`)
 
 CI automatically extracts release notes from CHANGELOG.md for GitHub Releases.
 
