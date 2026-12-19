@@ -1229,3 +1229,47 @@ func TestExecute_ToolCallContextCarriesResolvedChatModel(t *testing.T) {
 		})
 	}
 }
+
+// TestExecute_CurrentArtifactIDsReachRetrieval verifies the request's current
+// artifact IDs are passed to retrieval as exclusions, on rich and non-rich
+// turns alike, so attached files are never recalled a second time.
+func TestExecute_CurrentArtifactIDsReachRetrieval(t *testing.T) {
+	tests := []struct {
+		name string
+		rich bool
+	}{
+		{name: "rich turn", rich: true},
+		{name: "non-rich turn", rich: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, _, lap, mockStore, mockORClient, mockRAG := setupContextTest(t)
+			cfg.RAG.Enabled = true
+			userID := storage.ScopeID("123")
+			mockStore.On("GetUnprocessedMessages", userID).Return([]storage.Message{}, nil)
+			mockStore.On("GetFacts", userID).Return([]storage.Fact{}, nil)
+			mockORClient.On("CreateChatCompletion", mock.Anything, mock.Anything).
+				Return(makeChatResponse("It is a cat."), nil)
+
+			req := &Request{
+				UserID:              userID,
+				RawQuery:            "what is on the photo?",
+				HistoryContent:      "what is on the photo?",
+				CurrentMessageParts: []interface{}{llm.TextPart{Type: "text", Text: "what is on the photo?"}},
+				RichOutput:          tt.rich,
+				CurrentArtifactIDs:  []int64{42},
+			}
+			_, err := lap.Execute(context.Background(), req, new(mockToolHandler))
+			require.NoError(t, err)
+
+			var opts *rag.RetrievalOptions
+			for _, call := range mockRAG.Calls {
+				if call.Method == "Retrieve" {
+					opts = call.Arguments.Get(3).(*rag.RetrievalOptions)
+				}
+			}
+			require.NotNil(t, opts, "retrieval must run")
+			assert.Equal(t, []int64{42}, opts.ExcludeArtifactIDs)
+		})
+	}
+}

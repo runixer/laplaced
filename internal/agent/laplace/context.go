@@ -184,7 +184,7 @@ func (l *Laplace) LoadContextData(
 	rawQuery string,
 	currentMessageParts []interface{},
 ) (*ContextData, error) {
-	return l.loadContextData(ctx, userID, rawQuery, currentMessageParts, l.cfg.Telegram.RichMessages.AnyEnabled())
+	return l.loadContextData(ctx, userID, rawQuery, currentMessageParts, nil, l.cfg.Telegram.RichMessages.AnyEnabled())
 }
 
 func (l *Laplace) loadContextData(
@@ -192,6 +192,7 @@ func (l *Laplace) loadContextData(
 	userID storage.ScopeID,
 	rawQuery string,
 	currentMessageParts []interface{},
+	currentArtifactIDs []int64,
 	richOutput bool,
 ) (*ContextData, error) {
 	data := &ContextData{
@@ -309,6 +310,9 @@ func (l *Laplace) loadContextData(
 			SkipEnrichment: false,
 			Source:         "auto",
 			MediaParts:     mediaParts,
+			// The current message's files are already attached above;
+			// recalling them would send the same bytes a second time.
+			ExcludeArtifactIDs: currentArtifactIDs,
 		}
 		opts.ProjectCandidates = projectCandidates(openProjects, sessionStart)
 

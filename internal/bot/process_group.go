@@ -471,12 +471,9 @@ func (b *Bot) processMessageGroup(ctx context.Context, group *MessageGroup) {
 	// send_artifacts without ever trusting user-authored numeric text.
 	richOutput := path.artifactDeliveryEligible()
 	requestParts := append([]interface{}(nil), currentUserMessageContent...)
-	var trustedArtifactIDs []int64
-	if richOutput {
-		if inventory, ids := currentArtifactInventory(allProcessedFiles); inventory != "" {
-			requestParts = append(requestParts, llm.TextPart{Type: "text", Text: inventory})
-			trustedArtifactIDs = ids
-		}
+	inventory, trustedArtifactIDs, currentArtifactIDs := requestArtifacts(allProcessedFiles, richOutput)
+	if inventory != "" {
+		requestParts = append(requestParts, llm.TextPart{Type: "text", Text: inventory})
 	}
 	req := &laplace.Request{
 		UserID:              userID,
@@ -490,6 +487,7 @@ func (b *Bot) processMessageGroup(ctx context.Context, group *MessageGroup) {
 		RichOutput:          richOutput,
 		Chat:                b.cfg.Agents.ChatSettingsFor(lastMsg.SenderID),
 		TrustedArtifactIDs:  trustedArtifactIDs,
+		CurrentArtifactIDs:  currentArtifactIDs,
 		OnIntermediateMessage: func(text string) {
 			if path.usesRichDraft() {
 				// Pre-tool model chatter is already visible in the ephemeral

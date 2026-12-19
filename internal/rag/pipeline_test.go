@@ -775,11 +775,12 @@ func TestSearchPeopleAndArtifacts(t *testing.T) {
 
 	embedding := []float32{0.1, 0.2}
 
-	peopleCandidates, artifactCandidates := svc.searchPeopleAndArtifacts(
+	peopleCandidates, artifactCandidates, _ := svc.searchPeopleAndArtifacts(
 		context.Background(),
 		userID,
 		embedding,
 		0.5, // threshold
+		nil,
 	)
 
 	// Should return people candidates
@@ -851,8 +852,8 @@ func TestSearchPeopleAndArtifacts_SessionMergePrepend(t *testing.T) {
 		userID: {{ID: 5, Embedding: []float32{0.6, 0.4}}},
 	})
 
-	_, artifactCandidates := svc.searchPeopleAndArtifacts(
-		context.Background(), userID, []float32{0.1, 0.2}, 0.5,
+	_, artifactCandidates, _ := svc.searchPeopleAndArtifacts(
+		context.Background(), userID, []float32{0.1, 0.2}, 0.5, nil,
 	)
 
 	require.Len(t, artifactCandidates, 2, "should keep both unique IDs after dedupe")
@@ -868,6 +869,100 @@ func TestSearchPeopleAndArtifacts_SessionMergePrepend(t *testing.T) {
 	assert.Equal(t, "session-name.pdf", artifactCandidates[1].OriginalName)
 
 	mockArtifactRepo.AssertExpectations(t)
+}
+
+// TestSearchPeopleAndArtifacts_ExcludesCurrentArtifacts verifies that files
+// attached to the current message never enter the artifact candidate pool —
+// neither via session injection nor via vector search — so the reranker
+// cannot recall bytes that are already in the prompt.
+func TestSearchPeopleAndArtifacts_ExcludesCurrentArtifacts(t *testing.T) {
+	tests := []struct {
+		name        string
+		sessionMax  int
+		limit       int
+		vectorIDs   []int64
+		sessionIDs  []int64
+		exclude     []int64
+		wantIDs     []int64
+		wantDropped int
+	}{
+		{name: "session only", sessionMax: 3, limit: 20, sessionIDs: []int64{10, 11}, exclude: []int64{10}, wantIDs: []int64{11}, wantDropped: 1},
+		{name: "vector only", sessionMax: 3, limit: 20, vectorIDs: []int64{20}, exclude: []int64{20}, wantIDs: nil, wantDropped: 1},
+		{name: "in both counts once", sessionMax: 3, limit: 20, vectorIDs: []int64{10}, sessionIDs: []int64{10, 11}, exclude: []int64{10}, wantIDs: []int64{11}, wantDropped: 1},
+		{name: "session disabled", sessionMax: 0, limit: 20, vectorIDs: []int64{20}, exclude: []int64{20, 99}, wantIDs: nil, wantDropped: 1},
+		{name: "nothing excluded keeps order", sessionMax: 3, limit: 20, vectorIDs: []int64{21}, sessionIDs: []int64{10}, wantIDs: []int64{10, 21}, wantDropped: 0},
+		{name: "excluded file frees a capped slot", sessionMax: 3, limit: 2, vectorIDs: []int64{21}, sessionIDs: []int64{10, 11}, exclude: []int64{10}, wantIDs: []int64{11, 21}, wantDropped: 1},
+		// An album fills the newest session rows; the earlier file must still
+		// fit under session.max.
+		{name: "album does not crowd out an earlier file", sessionMax: 2, limit: 20, sessionIDs: []int64{10, 11, 12}, exclude: []int64{10, 11}, wantIDs: []int64{12}, wantDropped: 2},
+		{name: "cut back to session max after filtering", sessionMax: 1, limit: 20, sessionIDs: []int64{10, 11, 12}, exclude: []int64{10}, wantIDs: []int64{11}, wantDropped: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
+			cfg := testutil.TestConfig()
+			cfg.Artifacts.Enabled = true
+			cfg.Agents.Reranker.Enabled = true
+			cfg.Agents.Reranker.Artifacts.CandidatesLimit = tt.limit
+			cfg.Agents.Reranker.Artifacts.Session.Max = tt.sessionMax
+			cfg.Agents.Reranker.Artifacts.Session.MaxAge = "24h"
+
+			mockStore := new(testutil.MockStorage)
+			mockClient := new(testutil.MockLLMClient)
+			mockArtifactRepo := new(testutil.MockStorage)
+			userID := storage.ScopeID("123")
+
+			if len(tt.vectorIDs) > 0 {
+				found := make([]storage.Artifact, 0, len(tt.vectorIDs))
+				for _, id := range tt.vectorIDs {
+					found = append(found, storage.Artifact{ID: id, FileType: "pdf", OriginalName: "vector.pdf"})
+				}
+				mockArtifactRepo.On("GetArtifactsByIDs", userID, mock.Anything).Return(found, nil).Once()
+			}
+			if tt.sessionMax > 0 {
+				session := make([]storage.Artifact, 0, len(tt.sessionIDs))
+				for _, id := range tt.sessionIDs {
+					session = append(session, storage.Artifact{ID: id, FileType: "image", OriginalName: "photo.jpg", State: "pending"})
+				}
+				// Excluded rows are fetched on top of session.max.
+				mockArtifactRepo.On("GetSessionArtifacts", mock.Anything, userID, tt.sessionMax+len(tt.exclude), 24*time.Hour).Return(session, nil).Once()
+			}
+
+			memSvc := memory.NewService(logger, cfg, mockStore, mockStore, mockStore, mockClient, testutil.TestTranslator(t))
+			svc, err := NewServiceBuilder().
+				WithLogger(logger).
+				WithConfig(cfg).
+				WithLLMClient(mockClient).
+				WithTopicRepository(mockStore).
+				WithFactRepository(mockStore).
+				WithFactHistoryRepository(mockStore).
+				WithMessageRepository(mockStore).
+				WithMaintenanceRepository(mockStore).
+				WithMemoryService(memSvc).
+				WithTranslator(testutil.TestTranslator(t)).
+				Build()
+			require.NoError(t, err)
+			svc.SetArtifactRepository(mockArtifactRepo)
+
+			entries := make([]VectorEntry, 0, len(tt.vectorIDs))
+			for _, id := range tt.vectorIDs {
+				entries = append(entries, VectorEntry{ID: id, Embedding: []float32{0.6, 0.4}})
+			}
+			svc.vectors.ReplaceAll(VectorKindArtifacts, map[storage.ScopeID][]VectorEntry{userID: entries})
+
+			_, candidates, dropped := svc.searchPeopleAndArtifacts(
+				context.Background(), userID, []float32{0.1, 0.2}, 0.5, tt.exclude,
+			)
+
+			var gotIDs []int64
+			for _, c := range candidates {
+				gotIDs = append(gotIDs, c.ArtifactID)
+			}
+			assert.Equal(t, tt.wantIDs, gotIDs)
+			assert.Equal(t, tt.wantDropped, dropped)
+			mockArtifactRepo.AssertExpectations(t)
+		})
+	}
 }
 
 // TestSearchPeopleAndArtifacts_Disabled tests when features are disabled.
@@ -900,11 +995,12 @@ func TestSearchPeopleAndArtifacts_Disabled(t *testing.T) {
 
 	embedding := []float32{0.1, 0.2}
 
-	peopleCandidates, artifactCandidates := svc.searchPeopleAndArtifacts(
+	peopleCandidates, artifactCandidates, _ := svc.searchPeopleAndArtifacts(
 		context.Background(),
 		"123",
 		embedding,
 		0.5,
+		nil,
 	)
 
 	// Should return empty when disabled

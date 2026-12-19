@@ -373,6 +373,12 @@ vector search** — с маркером приоритета `(session)`. Rerank
 Настраивается через `agents.reranker.artifacts.session`: `max` (по умолчанию 5;
 `0` отключает) и `max_age` (по умолчанию `24h`).
 
+Files attached to the current message are excluded from the pool, both from session
+injection and from vector search (`RetrievalOptions.ExcludeArtifactIDs`, matched by artifact
+ID, i.e. identical content): their bytes are already in the prompt, and recalling them sent
+the same file to the model twice. A re-sent file with new content has a new ID, so its older
+version can still be recalled. Span attribute: `rag.artifacts_excluded_current`.
+
 ## Ожидаемый эффект
 
 | Метрика | v0.3.9 (baseline) | v0.4 (target) | v0.4 (actual) |

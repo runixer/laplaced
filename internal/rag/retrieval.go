@@ -63,6 +63,10 @@ type RetrievalOptions struct {
 	// a reranker run on their own: a turn without other candidates relies on
 	// the caller's session carry-over instead of paying for a reranker call.
 	ProjectCandidates []reranker.ProjectCandidate
+	// ExcludeArtifactIDs are artifacts attached to the current message. Their
+	// content is already in the prompt, so they are never offered to the
+	// reranker as candidates (matched by ID, i.e. identical content).
+	ExcludeArtifactIDs []int64
 }
 
 func (s *Service) Retrieve(ctx context.Context, userID storage.ScopeID, query string, opts *RetrievalOptions) (*RetrievalResult, *RetrievalDebugInfo, error) {
@@ -150,7 +154,10 @@ func (s *Service) Retrieve(ctx context.Context, userID storage.ScopeID, query st
 
 	// 4. Search people and artifacts
 	threshold := float32(s.cfg.RAG.GetMinSafetyThreshold())
-	personCandidates, artifactCandidates := s.searchPeopleAndArtifacts(ctx, userID, embedding, threshold)
+	personCandidates, artifactCandidates, excludedCurrent := s.searchPeopleAndArtifacts(ctx, userID, embedding, threshold, opts.ExcludeArtifactIDs)
+	if excludedCurrent > 0 {
+		span.SetAttributes(attribute.Int("rag.artifacts_excluded_current", excludedCurrent))
+	}
 
 	// 5. Determine if reranker should be used
 	useReranker := s.shouldUseReranker(len(matches), len(personCandidates), len(artifactCandidates))
