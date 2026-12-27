@@ -30,7 +30,7 @@ func (e *ToolExecutor) performManageProject(ctx context.Context, cc CallContext,
 	}
 	var op projects.Operation
 	if err := json.Unmarshal([]byte(arguments), &op); err != nil {
-		return &Result{Content: "Invalid manage_project arguments: " + err.Error()}, nil
+		return &Result{Content: "Invalid manage_project arguments: " + err.Error(), Rejected: true}, nil
 	}
 	action := strings.ToLower(strings.TrimSpace(op.Action))
 	span := trace.SpanFromContext(ctx)
@@ -63,7 +63,12 @@ func (e *ToolExecutor) performManageProject(ctx context.Context, cc CallContext,
 		if errors.As(err, &ue) {
 			span.SetAttributes(attribute.Bool("project.rejected", true))
 			e.logger.Info("manage_project rejected", "user_id", cc.UserID, "action", action, "reason", ue.Msg)
-			return &Result{Content: "Rejected: " + ue.Msg}, nil
+			prefix := "Rejected: "
+			if action == projects.ActionCreate || action == projects.ActionUpdate {
+				// Without this the model may tell the user the values were saved.
+				prefix = "Rejected, NOTHING was saved (unless a corrected call succeeds, tell the user the card was not updated): "
+			}
+			return &Result{Content: prefix + ue.Msg, Rejected: true}, nil
 		}
 		return nil, fmt.Errorf("manage_project %s: %w", action, err)
 	}

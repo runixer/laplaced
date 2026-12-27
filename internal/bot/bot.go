@@ -1320,5 +1320,6 @@ func (h *botToolHandler) ExecuteToolCall(ctx context.Context, tcc laplace.ToolCa
 		GeneratedArtifacts:   result.GeneratedArtifacts,
 		SelectedArtifacts:    result.SelectedArtifacts,
 		Citations:            result.Citations,
+		Rejected:             result.Rejected,
 	}, nil
 }

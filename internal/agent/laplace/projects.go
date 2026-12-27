@@ -8,7 +8,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/runixer/laplaced/internal/agent/reranker"
-	"github.com/runixer/laplaced/internal/projects"
 	"github.com/runixer/laplaced/internal/storage"
 )
 
@@ -60,7 +59,7 @@ func (l *Laplace) renderProjects(ctx context.Context, data *ContextData, open []
 	}
 	ids := l.projects.SelectForContext(open, selected, sessionStart)
 	cards := l.projects.Cards(ctx, data.UserID, ids)
-	data.ProjectsContext = projects.RenderContext(open, cards)
+	data.ProjectsContext = l.projects.RenderContext(open, cards)
 	data.ProjectCardIDs = nil
 	for _, c := range cards {
 		data.ProjectCardIDs = append(data.ProjectCardIDs, c.Project.ID)

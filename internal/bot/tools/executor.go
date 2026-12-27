@@ -71,6 +71,10 @@ type Result struct {
 	// The orchestrator uses them to verify links in the final reply (strip any
 	// link whose URL isn't in this set). Nil for non-search tools.
 	Citations []llm.Citation
+	// Rejected marks a call that was refused with instructions the model can
+	// act on, as opposed to a failure. The tool loop uses it to allow one
+	// corrected attempt even when the tool budget is spent.
+	Rejected bool
 }
 
 // ToolExecutor handles tool execution for the bot.

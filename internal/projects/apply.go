@@ -93,7 +93,7 @@ func (s *Service) get(ctx context.Context, userID storage.ScopeID, op Operation)
 		return nil, err
 	}
 	s.Touch(ctx, userID, []int64{op.ProjectID})
-	return &Result{ProjectID: op.ProjectID, Text: RenderCard(*card)}, nil
+	return &Result{ProjectID: op.ProjectID, Text: s.renderWithUsage(*card)}, nil
 }
 
 func (s *Service) list(ctx context.Context, userID storage.ScopeID) (*Result, error) {
@@ -176,12 +176,13 @@ func (s *Service) create(ctx context.Context, userID storage.ScopeID, actor stri
 	if err != nil {
 		return nil, err
 	}
+	card.Project.ID = id
 	s.logger.Info("project created", "user_id", userID, "project_id", id, "entries", len(entries), "actor", actor)
 	return &Result{
 		ProjectID: id,
 		Changes:   append([]string{"created"}, changes...),
-		Text: fmt.Sprintf("Created Project:%d %q (%s) with %d entries. Tell the user in one short line that you started this project card.",
-			id, title, status, len(entries)),
+		Text: fmt.Sprintf("Created Project:%d %q (%s) with %d entries. Tell the user in one short line that you started this project card.\n%s",
+			id, title, status, len(entries), s.usageLine(card)),
 	}, nil
 }
 
@@ -307,7 +308,8 @@ func (s *Service) update(ctx context.Context, userID storage.ScopeID, actor stri
 	if len(changes) == 0 {
 		return &Result{ProjectID: p.ID, Text: fmt.Sprintf("No changes: Project:%d already holds these values.", p.ID)}, nil
 	}
-	if err := s.checkSize(Card{Project: p, Entries: mergeEntries(entries, upserts)}); err != nil {
+	updated := Card{Project: p, Entries: mergeEntries(entries, upserts)}
+	if err := s.checkSize(updated); err != nil {
 		return nil, err
 	}
 	if _, err := s.repo.ApplyProjectChange(ctx, ch); err != nil {
@@ -320,7 +322,7 @@ func (s *Service) update(ctx context.Context, userID storage.ScopeID, actor stri
 	return &Result{
 		ProjectID: p.ID,
 		Changes:   changes,
-		Text:      fmt.Sprintf("Updated Project:%d %q:\n- %s", p.ID, p.Title, strings.Join(changes, "\n- ")),
+		Text:      fmt.Sprintf("Updated Project:%d %q:\n- %s\n%s", p.ID, p.Title, strings.Join(changes, "\n- "), s.usageLine(updated)),
 	}, nil
 }
 
@@ -442,8 +444,12 @@ func headerText(op Operation) (summary, next *string, err error) {
 }
 
 func (s *Service) checkSize(c Card) error {
-	if n := len([]rune(RenderCard(c))); n > s.cfg.GetMaxCardChars() {
-		return reject("the card would be %d characters (limit %d); remove outdated entries, merge related values or shorten notes first", n, s.cfg.GetMaxCardChars())
+	limit := s.cfg.GetMaxCardChars()
+	if n := cardChars(c); n > limit {
+		// Models trim to just around the number they are given and miss by a
+		// few characters, so ask for a margin.
+		cut := n - limit + limit/10
+		return reject("the card would be %d characters (limit %d); cut at least %d characters: remove outdated entries, merge related values, shorten or drop notes, then resend the whole call", n, limit, cut)
 	}
 	return nil
 }

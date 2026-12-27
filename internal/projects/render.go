@@ -3,9 +3,14 @@ package projects
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/runixer/laplaced/internal/storage"
 )
+
+// nearlyFullPercent is the share of a card limit from which the usage line
+// asks the model to condense.
+const nearlyFullPercent = 85
 
 // sourceTag renders an entry's provenance as a short bracket tag. Tags stay
 // English in every locale: the system prompt explains them, and a fixed
@@ -90,9 +95,32 @@ func RenderCard(c Card) string {
 	return b.String()
 }
 
+// cardChars is the size measured against the max_card_chars limit. The usage
+// line is not part of it.
+func cardChars(c Card) int {
+	return utf8.RuneCountInString(RenderCard(c))
+}
+
+// usageLine tells the model how full a card is, so it condenses the card in
+// the write that needs the room instead of learning the limit from a refusal.
+func (s *Service) usageLine(c Card) string {
+	chars, maxChars := cardChars(c), s.cfg.GetMaxCardChars()
+	entries, maxEntries := len(c.Entries), s.cfg.GetMaxEntries()
+	line := fmt.Sprintf("Project:%d card usage: %d of %d characters, %d of %d entries.",
+		c.Project.ID, chars, maxChars, entries, maxEntries)
+	if chars*100 >= maxChars*nearlyFullPercent || entries*100 >= maxEntries*nearlyFullPercent {
+		line += " Nearly full: when adding entries, remove or merge outdated ones in the same call."
+	}
+	return line
+}
+
+func (s *Service) renderWithUsage(c Card) string {
+	return RenderCard(c) + "\n" + s.usageLine(c)
+}
+
 // RenderContext renders the turn's project block: the index of open projects
 // and the full cards selected for this turn. Empty when there is nothing open.
-func RenderContext(open []storage.Project, cards []Card) string {
+func (s *Service) RenderContext(open []storage.Project, cards []Card) string {
 	if len(open) == 0 && len(cards) == 0 {
 		return ""
 	}
@@ -114,7 +142,7 @@ func RenderContext(open []storage.Project, cards []Card) string {
 	}
 	for _, c := range cards {
 		b.WriteByte('\n')
-		b.WriteString(RenderCard(c))
+		b.WriteString(s.renderWithUsage(c))
 		b.WriteByte('\n')
 	}
 	b.WriteString("</user_projects>")

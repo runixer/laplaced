@@ -177,7 +177,7 @@ func TestExecuteToolCalls(t *testing.T) {
 				logger: testutil.TestLogger(),
 			}
 
-			messages, _, _, _, _ := agent.executeToolCalls(
+			messages, _, _, _, _, _ := agent.executeToolCalls(
 				context.Background(),
 				handler,
 				ToolCallContext{},
@@ -235,7 +235,7 @@ func TestExecuteToolCalls_ParallelImageGen(t *testing.T) {
 	}
 
 	start := time.Now()
-	msgs, artifactIDs, generated, _, _ := agent.executeToolCalls(
+	msgs, artifactIDs, generated, _, _, _ := agent.executeToolCalls(
 		context.Background(), handler, ToolCallContext{}, toolCalls, 0, true, nil, agent.logger,
 	)
 	elapsed := time.Since(start)
@@ -288,7 +288,7 @@ func TestExecuteToolCalls_DeliveryModesDriveMediaOrdinalsAndTypedOrder(t *testin
 		}, nil)
 
 	agent := &Laplace{logger: testutil.TestLogger()}
-	messages, artifactIDs, generated, selected, _ := agent.executeToolCalls(
+	messages, artifactIDs, generated, selected, _, _ := agent.executeToolCalls(
 		context.Background(), handler, ToolCallContext{}, []llm.ToolCall{
 			imgToolCall("original", `{"prompt":"original"}`),
 			namedToolCall("stored", "send_artifacts", `{"items":[{"artifact_id":7,"mode":"original"}]}`),
@@ -328,7 +328,7 @@ func TestExecuteToolCalls_ImagePlacementRefsAreRichOnly(t *testing.T) {
 				}, nil)
 			agent := &Laplace{logger: testutil.TestLogger()}
 
-			messages, artifactIDs, _, _, _ := agent.executeToolCalls(
+			messages, artifactIDs, _, _, _, _ := agent.executeToolCalls(
 				context.Background(), handler, ToolCallContext{},
 				[]llm.ToolCall{imgToolCall("pair", `{"prompt":"pair"}`)},
 				3, tt.rich, nil, agent.logger,
@@ -361,7 +361,7 @@ func TestExecuteToolCalls_ImagePlacementRefsSkipFailuresAndDisableAboveTen(t *te
 		Return(&ToolResult{Content: "Later context"}, nil)
 	agent := &Laplace{logger: testutil.TestLogger()}
 
-	messages, artifactIDs, _, _, _ := agent.executeToolCalls(
+	messages, artifactIDs, _, _, _, _ := agent.executeToolCalls(
 		context.Background(), handler, ToolCallContext{},
 		[]llm.ToolCall{
 			imgToolCall("failed", `{"prompt":"failed"}`),
@@ -390,7 +390,7 @@ func TestExecuteToolCalls_ImageLayoutDisableIsStickyAcrossLaterBatches(t *testin
 		Return(&ToolResult{Content: "A later non-image result"}, nil)
 	agent := &Laplace{logger: testutil.TestLogger()}
 
-	messages, artifactIDs, _, _, _ := agent.executeToolCalls(
+	messages, artifactIDs, _, _, _, _ := agent.executeToolCalls(
 		context.Background(), handler, ToolCallContext{},
 		[]llm.ToolCall{namedToolCall("later", "search_history", `{"query":"later"}`)},
 		11, true, nil, agent.logger,
@@ -1074,6 +1074,62 @@ func TestExecute_MaxIterations_ForcesSynthesis(t *testing.T) {
 	mockStore.AssertExpectations(t)
 	mockORClient.AssertExpectations(t)
 	handler.AssertExpectations(t)
+}
+
+// TestExecute_RejectedOnLastIteration_GetsOneRepairRound covers a write refused
+// on the last budgeted round: the model gets exactly one more round, offering
+// only the refused tool, before the synthesis turn.
+func TestExecute_RejectedOnLastIteration_GetsOneRepairRound(t *testing.T) {
+	tests := []struct {
+		name          string
+		repairOutcome *ToolResult
+	}{
+		{"repair succeeds", &ToolResult{Content: "Updated"}},
+		{"second refusal earns no further round", &ToolResult{Content: "Rejected: again", Rejected: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, translator, agent, mockStore, mockORClient, handler := setupExecuteTest(t)
+			cfg.Agents.Chat.MaxToolIterations = 1
+			cfg.Tools = []config.ToolConfig{{Name: "manage_project"}, {Name: "calculate"}}
+			agent.tools = BuildTools(cfg, translator)
+			userID := storage.ScopeID("123")
+			req := &Request{
+				UserID: userID, RawQuery: "save it", HistoryContent: "save it",
+				CurrentMessageParts: []interface{}{llm.TextPart{Type: "text", Text: "save it"}},
+			}
+			mockStore.On("GetUnprocessedMessages", userID).Return([]storage.Message{}, nil)
+			mockStore.On("GetFacts", userID).Return([]storage.Fact{}, nil)
+
+			var offered [][]string
+			record := func(args mock.Arguments) {
+				var names []string
+				for _, tool := range args.Get(1).(llm.ChatCompletionRequest).Tools {
+					names = append(names, tool.Function.Name)
+				}
+				offered = append(offered, names)
+			}
+			call := makeToolCallWithContentResponse("", "manage_project", `{"action":"update"}`, "call_1", WithTokens(10, 0, 10))
+			mockORClient.On("CreateChatCompletion", mock.Anything, mock.Anything).Run(record).Return(call, nil).Times(2)
+			mockORClient.On("CreateChatCompletion", mock.Anything, mock.Anything).Run(record).
+				Return(makeChatResponse("Done.", WithTokens(10, 5, 15)), nil).Once()
+			handler.On("ExecuteToolCall", mock.Anything, mock.Anything, "manage_project", mock.Anything).
+				Return(&ToolResult{Content: "Rejected: too big", Rejected: true}, nil).Once()
+			handler.On("ExecuteToolCall", mock.Anything, mock.Anything, "manage_project", mock.Anything).
+				Return(tt.repairOutcome, nil).Once()
+
+			resp, err := agent.Execute(context.Background(), req, handler)
+			require.NoError(t, err)
+			assert.Equal(t, "Done.", resp.Content)
+			require.Len(t, offered, 3)
+			assert.Greater(t, len(offered[0]), 1)
+			assert.Equal(t, []string{"manage_project"}, offered[1])
+			assert.Empty(t, offered[2], "synthesis turn offers no tools")
+			mockStore.AssertExpectations(t)
+			mockORClient.AssertExpectations(t)
+			handler.AssertExpectations(t)
+		})
+	}
 }
 
 // TestLogExecution tests the LogExecution method.

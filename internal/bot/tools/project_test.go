@@ -51,12 +51,14 @@ func TestManageProject_CreateThenRejectThenGet(t *testing.T) {
 	res, err = e.ExecuteToolCall(ctx, cc, "manage_project", `{"action":"update","project_id":"Project:`+itoa(id)+`",
 		"set":[{"section":"budget","label":"total","value":"450k RUB","source":"source","source_ref":"contractor estimate"}]}`)
 	require.NoError(t, err)
-	assert.Contains(t, res.Content, "Rejected:")
+	assert.Contains(t, res.Content, "Rejected, NOTHING was saved")
+	assert.True(t, res.Rejected)
 	assert.Contains(t, res.Content, "user's own value")
 
 	res, err = e.ExecuteToolCall(ctx, cc, "manage_project", `{"action":"get","project_id":`+itoa(id)+`}`)
 	require.NoError(t, err)
 	assert.Contains(t, res.Content, "- total: 600k RUB [user]")
+	assert.False(t, res.Rejected)
 	users.AssertExpectations(t)
 }
 
@@ -82,6 +84,7 @@ func TestManageProject_BadArgumentsAndNotConfigured(t *testing.T) {
 	res, err := e.performManageProject(context.Background(), CallContext{UserID: testutil.TestUserID}, `{"action":"get","project_id":"jumper"}`)
 	require.NoError(t, err)
 	assert.Contains(t, res.Content, "Invalid manage_project arguments")
+	assert.True(t, res.Rejected)
 
 	bare := &ToolExecutor{logger: testutil.TestLogger()}
 	_, err = bare.performManageProject(context.Background(), CallContext{UserID: testutil.TestUserID}, `{"action":"list"}`)
