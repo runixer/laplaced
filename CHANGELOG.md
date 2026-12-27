@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Project card updates are no longer lost when a nearly full card rejects them at the end of a long reply; the bot gets one more try and sees how full the card is.
+
 ## [0.13.0] "Monge" - 2026-12-19
 
 ### Added

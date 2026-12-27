@@ -219,7 +219,7 @@ func TestApply_SizeLimits(t *testing.T) {
 		{Section: "a", Label: "1", Value: strings.Repeat("x", 300), Source: "user"},
 	}})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "characters (limit 400)")
+	assert.Contains(t, err.Error(), "characters (limit 400); cut at least ")
 }
 
 func TestApply_IsolationAcrossScopes(t *testing.T) {
@@ -321,13 +321,37 @@ func TestRenderContext(t *testing.T) {
 	cards := []Card{{Project: open[0], Entries: []storage.ProjectEntry{
 		{Section: "decisions", Label: "width", Value: "58 cm", PrevValue: &prev, Source: storage.SourceAgreed},
 	}}}
-	got := RenderContext(open, cards)
+	svc, _ := newTestService(t, config.ProjectsConfig{})
+	got := svc.RenderContext(open, cards)
 	assert.Contains(t, got, "[Project:3] Yellow jumper | active | back done | updated 2026-12-14 | card below")
 	assert.Contains(t, got, "[Project:1] Burgundy cardigan | paused | updated 2026-12-14\n")
 	assert.Contains(t, got, `<project id="3" title="Yellow jumper" status="active" updated="2026-12-14">`)
 	assert.Contains(t, got, "- width: 58 cm [agreed] (was: 57 cm)")
-	assert.Equal(t, "", RenderContext(nil, nil))
+	assert.Equal(t, "", svc.RenderContext(nil, nil))
 	assert.Contains(t, RenderCard(Card{Project: storage.Project{Title: `a "b" <c>`}}), `title="a &quot;b&quot; &lt;c&gt;"`)
+}
+
+func TestUsageLine(t *testing.T) {
+	ctx := context.Background()
+	t.Run("roomy card", func(t *testing.T) {
+		svc, _ := newTestService(t, config.ProjectsConfig{})
+		id := createJumper(t, svc)
+		res, err := svc.Apply(ctx, user, storage.ProjectActorModel, Operation{Action: ActionGet, ProjectID: id})
+		require.NoError(t, err)
+		assert.Contains(t, res.Text, "of 4000 characters, 3 of 40 entries.")
+		assert.NotContains(t, res.Text, "Nearly full")
+	})
+	t.Run("nearly full card, shown in context and after a write", func(t *testing.T) {
+		svc, _ := newTestService(t, config.ProjectsConfig{MaxEntries: 4})
+		id := createJumper(t, svc)
+		res, err := svc.Apply(ctx, user, storage.ProjectActorModel, Operation{Action: ActionUpdate, ProjectID: id,
+			Set: []EntryInput{{Section: "plan", Label: "rows", Value: "24", Source: "computed"}}})
+		require.NoError(t, err)
+		assert.Contains(t, res.Text, "4 of 4 entries. Nearly full")
+		card, err := svc.Card(ctx, user, id)
+		require.NoError(t, err)
+		assert.Contains(t, svc.RenderContext(nil, []Card{*card}), "4 of 4 entries. Nearly full")
+	})
 }
 
 func TestOperation_UnmarshalProjectID(t *testing.T) {

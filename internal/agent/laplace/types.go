@@ -176,6 +176,10 @@ type ToolResult struct {
 	// Citations are source URLs returned by web-search tools, used by the
 	// citation guard to strip links the model invented. Nil for other tools.
 	Citations []llm.Citation
+	// Rejected marks a call refused with instructions the model can act on.
+	// If it happens on the last tool round, the loop allows one more round
+	// to correct it.
+	Rejected bool
 }
 
 // ToolHandler defines the interface for executing tool calls.

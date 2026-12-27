@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -249,12 +250,27 @@ func (l *Laplace) Execute(ctx context.Context, req *Request, toolHandler ToolHan
 	// and the user got the localized empty-response placeholder — all the
 	// tool-result tokens were paid for and then thrown away.
 	synthesisTurn := false
+	// rejectedTools names the tools whose last call was refused with
+	// instructions (ToolResult.Rejected). A refusal on the last budgeted round
+	// would otherwise lose the write for good, so it earns one extra round
+	// offering only those tools.
+	var rejectedTools []string
+	repairGranted := false
 
 	for {
 		// toolIterationsFinal is the span-captured counter declared at the
 		// top of Execute — using it directly means the final value already
 		// lives where the deferred closure can read it.
-		if toolIterationsFinal >= maxToolIterations && !synthesisTurn {
+		turnTools := requestTools
+		budgetSpent := toolIterationsFinal >= maxToolIterations && !synthesisTurn
+		if repairTools := toolsNamed(requestTools, rejectedTools); budgetSpent && !repairGranted && len(repairTools) > 0 {
+			repairGranted = true
+			budgetSpent = false
+			turnTools = repairTools
+			logger.Info("tool budget spent on a rejected call, allowing one repair round", "tools", rejectedTools)
+			span.SetAttributes(attribute.Bool("laplace.repair_round", true))
+		}
+		if budgetSpent {
 			synthesisTurn = true
 			logger.Warn("max tool iterations reached, forcing synthesis turn", "iterations", toolIterationsFinal)
 			span.SetAttributes(attribute.Bool("laplace.synthesis_turn", true))
@@ -270,7 +286,7 @@ func (l *Laplace) Execute(ctx context.Context, req *Request, toolHandler ToolHan
 			Model:     chat.Model,
 			Messages:  orMessages,
 			Plugins:   plugins,
-			Tools:     requestTools,
+			Tools:     turnTools,
 			Reasoning: reasoning,
 			UserID:    string(req.UserID),
 		}
@@ -425,12 +441,13 @@ func (l *Laplace) Execute(ctx context.Context, req *Request, toolHandler ToolHan
 			tcc.Iteration = toolIterationsFinal
 			toolStart := time.Now()
 			previewOrdinalBase := countGeneratedPreviews(generatedArtifacts)
-			toolMessages, toolArtifactIDs, toolGenerated, toolSelected, toolCitations := l.executeToolCalls(
+			toolMessages, toolArtifactIDs, toolGenerated, toolSelected, toolCitations, toolRejected := l.executeToolCalls(
 				ctx, toolHandler, tcc, outcome.toolCalls,
 				previewOrdinalBase, req.RichOutput,
 				req.OnToolStart, logger,
 			)
 			totalToolDuration += time.Since(toolStart)
+			rejectedTools = toolRejected
 
 			generatedArtifactIDs = append(generatedArtifactIDs, toolArtifactIDs...)
 			generatedArtifacts = append(generatedArtifacts, toolGenerated...)
@@ -581,10 +598,10 @@ func (l *Laplace) executeToolCalls(
 	advertiseMediaLayout bool,
 	onToolStart func(toolName, arguments string),
 	logger *slog.Logger,
-) ([]llm.Message, []int64, []artifactdelivery.Generated, []artifactdelivery.Selected, []llm.Citation) {
+) ([]llm.Message, []int64, []artifactdelivery.Generated, []artifactdelivery.Selected, []llm.Citation, []string) {
 	n := len(toolCalls)
 	if n == 0 {
-		return nil, nil, nil, nil, nil
+		return nil, nil, nil, nil, nil, nil
 	}
 
 	// Each tool call's outcome is stored by its declared index so the assembled
@@ -596,6 +613,7 @@ func (l *Laplace) executeToolCalls(
 		generatedArtifacts []artifactdelivery.Generated
 		selectedArtifacts  []artifactdelivery.Selected
 		citations          []llm.Citation
+		rejected           bool
 	}
 	results := make([]execResult, n)
 
@@ -621,6 +639,7 @@ func (l *Laplace) executeToolCalls(
 			generatedArtifacts: generated,
 			selectedArtifacts:  append([]artifactdelivery.Selected(nil), result.SelectedArtifacts...),
 			citations:          result.Citations,
+			rejected:           result.Rejected,
 		}
 	}
 
@@ -713,14 +732,29 @@ func (l *Laplace) executeToolCalls(
 	var generatedArtifacts []artifactdelivery.Generated
 	var selectedArtifacts []artifactdelivery.Selected
 	var citations []llm.Citation
+	var rejected []string
 	for i := range results {
 		toolMessages = append(toolMessages, results[i].msg)
 		artifactIDs = append(artifactIDs, results[i].artifactIDs...)
 		generatedArtifacts = append(generatedArtifacts, results[i].generatedArtifacts...)
 		selectedArtifacts = append(selectedArtifacts, results[i].selectedArtifacts...)
 		citations = append(citations, results[i].citations...)
+		if results[i].rejected {
+			rejected = append(rejected, results[i].toolName)
+		}
 	}
-	return toolMessages, artifactIDs, generatedArtifacts, selectedArtifacts, citations
+	return toolMessages, artifactIDs, generatedArtifacts, selectedArtifacts, citations, rejected
+}
+
+// toolsNamed returns the tools whose function name is in names.
+func toolsNamed(all []llm.Tool, names []string) []llm.Tool {
+	var out []llm.Tool
+	for _, t := range all {
+		if slices.Contains(names, t.Function.Name) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // normalizeGeneratedDelivery bridges old tool handlers that return only raw
